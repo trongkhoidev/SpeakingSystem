@@ -1,8 +1,7 @@
-import { useState, useCallback, useEffect } from 'react';
-import { useDeepgram, DeepgramStatus } from './useDeepgram';
+import { useCallback } from 'react';
 import { useSpeechRecognition, SpeechRecognitionStatus } from './useSpeechRecognition';
 
-export type TranscriptionStatus = DeepgramStatus | SpeechRecognitionStatus | 'fallback';
+export type TranscriptionStatus = SpeechRecognitionStatus;
 
 interface UseTranscriptionReturn {
   interimTranscript: string;
@@ -15,47 +14,26 @@ interface UseTranscriptionReturn {
 }
 
 export function useTranscription(): UseTranscriptionReturn {
-  const deepgram = useDeepgram();
   const browser = useSpeechRecognition();
-  const [isFallback, setIsFallback] = useState(false);
 
-  // If Deepgram fails, switch to fallback
-  useEffect(() => {
-    if (deepgram.status === 'failed' && !isFallback && browser.status !== 'unsupported') {
-      console.warn("Deepgram failed, falling back to Browser Speech Recognition");
-      setIsFallback(true);
-      browser.startListening();
-    }
-  }, [deepgram.status, isFallback, browser]);
-
-  const startTranscribing = useCallback(async (stream: MediaStream) => {
-    setIsFallback(false);
-    deepgram.resetTranscript();
+  const startTranscribing = useCallback(async (_stream: MediaStream) => {
     browser.resetTranscript();
-    
-    // Always try Deepgram first
-    await deepgram.startTranscribing(stream);
-  }, [deepgram, browser]);
+    browser.startListening();
+  }, [browser]);
 
   const stopTranscribing = useCallback(() => {
-    deepgram.stopTranscribing();
     browser.stopListening();
-  }, [deepgram, browser]);
+  }, [browser]);
 
   const resetTranscript = useCallback(() => {
-    deepgram.resetTranscript();
     browser.resetTranscript();
-  }, [deepgram, browser]);
-
-  const interimTranscript = isFallback ? browser.interimTranscript : deepgram.interimTranscript;
-  const finalTranscript = isFallback ? browser.finalTranscript : deepgram.finalTranscript;
-  const status = isFallback ? (browser.status as TranscriptionStatus) : (deepgram.status as TranscriptionStatus);
+  }, [browser]);
 
   return {
-    interimTranscript,
-    finalTranscript,
-    status,
-    isFallback,
+    interimTranscript: browser.interimTranscript,
+    finalTranscript: browser.finalTranscript,
+    status: browser.status,
+    isFallback: true,
     startTranscribing,
     stopTranscribing,
     resetTranscript

@@ -6,8 +6,8 @@ import json
 import uuid
 from fastapi import HTTPException
 from app.models.assessment import IELTSAssessmentResult, BandScores
-from app.services.deepgram_service import DeepgramService
-from app.services.azure_service import AzureService
+from app.services.whisper_service import WhisperService
+from app.services.acoustic_service import AcousticService
 from app.services.llm_service import LLMService
 from app.services.scoring_service import ScoringService
 from app.services.gatekeeper_service import GatekeeperService
@@ -26,8 +26,7 @@ MAX_AUDIO_DURATION_SECONDS = 600.0  # 10 minutes
 
 class AssessmentService:
     def __init__(self):
-        self.deepgram_service = DeepgramService()
-        self.azure_service = AzureService()
+        self.whisper_service = WhisperService()
         self.llm_service = LLMService()
         self.scoring_service = ScoringService()
         self.gatekeeper_service = GatekeeperService()
@@ -57,10 +56,11 @@ class AssessmentService:
         processed_audio = AudioPreprocessor.process_to_wav(audio_data)
 
         # 2. Transcription (needed by all subsequent stages)
-        transcription_result = await self.deepgram_service.transcribe(
-            audio_data=audio_data,
-            audio_format=audio_filename.split('.')[-1].lower() or "webm",
-            language="en"
+        transcription_result = await self.whisper_service.transcribe(
+            audio_data=processed_audio,
+            audio_filename="recording.wav",
+            language="en",
+            context=question_text,
         )
         transcript = transcription_result.transcript
         
@@ -107,48 +107,30 @@ class AssessmentService:
                 audio_url=None
             )
 
-        # 4. Stage 1: Azure Pronunciation (Stage 1)
-        logger.info(f"Starting Azure Pronunciation Assessment for transcript: {transcript[:50]}...")
-        try:
-            azure_result = await self.azure_service.assess_pronunciation(
-                audio_data=processed_audio,
-                reference_text=transcript,
-                language="en-US"
-            )
-            logger.info(f"Azure Results: Accuracy={azure_result.accuracy_score}, Fluency={azure_result.fluency_score}, Prosody={azure_result.prosody_score}")
-        except Exception as e:
-            logger.error(f"Azure assessment failed: {str(e)}. Falling back to LLM estimation.")
-            # Fallback mock for Stage 2
-            azure_result = type('obj', (object,), {
-                'accuracy_score': 65.0,
-                'fluency_score': 65.0,
-                'prosody_score': 65.0,
-                'pronunciation_score': 65.0,
-                'completeness_score': 100.0,
-                'words': [],
-                'raw_response': {"error": "Azure Fallback"}
-            })
+        # 4. Low-cost diagnostics from the normalized transcription response.
+        # This deliberately does not claim phoneme-level pronunciation accuracy.
+        speech_evidence = AcousticService.assess(transcription_result, duration)
 
         # 5. Stage 2: LLM analysis (needs Azure brief for context)
-        azure_brief = {
-            "accuracy": azure_result.accuracy_score,
-            "fluency": azure_result.fluency_score,
-            "prosody": azure_result.prosody_score,
-            "completeness": azure_result.completeness_score
+        acoustic_brief = {
+            "clarity_proxy": speech_evidence.accuracy_score,
+            "fluency_proxy": speech_evidence.fluency_score,
+            "prosody_proxy": speech_evidence.prosody_score,
+            "diagnostic_only": True,
         }
         
         logger.info("Starting LLM Stage 2 Analysis...")
         feedback_json = await self.llm_service.analyze_comprehensive_stage2(
-            question_text, transcript, azure_brief
+            question_text, transcript, acoustic_brief
         )
         logger.info(f"LLM Stage 2 Analysis Complete. Keys returned: {list(feedback_json.keys())}")
         
         # 5. Scoring
         logger.info("Calculating final band scores...")
         pron_band = self.scoring_service.calculate_pronunciation_band(
-            azure_result.accuracy_score, 
-            azure_result.fluency_score, 
-            azure_result.prosody_score
+            speech_evidence.accuracy_score,
+            speech_evidence.fluency_score,
+            speech_evidence.prosody_score,
         )
         
         # BandScores uses aliases FC/LR/GRA/PRON (model has populate_by_name=True)
@@ -175,7 +157,7 @@ class AssessmentService:
         logger.info(f"Final Overall Band: {overall_band}")
 
         # 6. Color-coded transcript tokens
-        colored_tokens = self._generate_color_coded_transcript(getattr(azure_result, 'words', []))
+        colored_tokens = self._generate_color_coded_transcript(speech_evidence.words)
 
         # 7. Persistence and Audio Upload
         audio_url = None
@@ -196,12 +178,12 @@ class AssessmentService:
                     question_id=question_id,
                     student_transcript=transcript,
                     audio_blob_url=uploaded_name,
-                    azure_result=json.dumps(azure_result.raw_response),
+                    azure_result=json.dumps(speech_evidence.raw_response),
                     llm_result=json.dumps(feedback_json),
-                    accuracy_score=azure_result.accuracy_score,
-                    fluency_score=azure_result.fluency_score,
-                    completeness_score=azure_result.completeness_score,
-                    prosody_score=azure_result.prosody_score,
+                    accuracy_score=speech_evidence.accuracy_score,
+                    fluency_score=speech_evidence.fluency_score,
+                    completeness_score=speech_evidence.completeness_score,
+                    prosody_score=speech_evidence.prosody_score,
                     fc_band=band_scores.fluency_coherence,
                     lr_band=band_scores.lexical_resource,
                     gra_band=band_scores.grammatical_accuracy,
@@ -217,12 +199,12 @@ class AssessmentService:
                     student_transcript=transcript,
                     audio_blob_url=uploaded_name,
                     duration_seconds=duration,
-                    azure_result=json.dumps(azure_result.raw_response),
+                    azure_result=json.dumps(speech_evidence.raw_response),
                     llm_result=json.dumps(feedback_json),
-                    accuracy_score=azure_result.accuracy_score,
-                    fluency_score=azure_result.fluency_score,
-                    completeness_score=azure_result.completeness_score,
-                    prosody_score=azure_result.prosody_score,
+                    accuracy_score=speech_evidence.accuracy_score,
+                    fluency_score=speech_evidence.fluency_score,
+                    completeness_score=speech_evidence.completeness_score,
+                    prosody_score=speech_evidence.prosody_score,
                     fc_band=band_scores.fluency_coherence,
                     lr_band=band_scores.lexical_resource,
                     gra_band=band_scores.grammatical_accuracy,
@@ -241,12 +223,14 @@ class AssessmentService:
             is_relevant=is_relevant,
             relevance_score=relevance_score,
             azure_pronunciation={
-                "accuracy_score": azure_result.accuracy_score,
-                "fluency_score": azure_result.fluency_score,
-                "prosody_score": azure_result.prosody_score,
-                "pronunciation_score": azure_result.pronunciation_score,
-                "completeness_score": azure_result.completeness_score,
-                "raw_data": azure_result.raw_response
+                "accuracy_score": speech_evidence.accuracy_score,
+                "fluency_score": speech_evidence.fluency_score,
+                "prosody_score": speech_evidence.prosody_score,
+                "pronunciation_score": speech_evidence.pronunciation_score,
+                "completeness_score": speech_evidence.completeness_score,
+                "provider": "openai_transcription_diagnostic",
+                "diagnostic_only": True,
+                "raw_data": speech_evidence.raw_response,
             },
             feedback_json=feedback_json,
             band_scores=band_scores,

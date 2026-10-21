@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/React-19-blue?style=for-the-badge&logo=react" alt="React" />
     <img src="https://img.shields.io/badge/FastAPI-0.109+-009688?style=for-the-badge&logo=fastapi" alt="FastAPI" />
     <img src="https://img.shields.io/badge/SQL_Server-Azure-0078D4?style=for-the-badge&logo=microsoft-sql-server" alt="SQL Server" />
-    <img src="https://img.shields.io/badge/Azure_AI-Speech-blue?style=for-the-badge&logo=microsoft-azure" alt="Azure AI" />
+    <img src="https://img.shields.io/badge/OpenAI-Transcription-412991?style=for-the-badge&logo=openai" alt="OpenAI Transcription" />
     <img src="https://img.shields.io/badge/Google_Gemini-GenAI-orange?style=for-the-badge&logo=google" alt="Google Gemini" />
   </p>
 </div>
@@ -15,9 +15,9 @@
 
 ## 📖 Introduction
 
-**LexiLearn Speaking System** is an enterprise-grade EdTech platform designed to simulate the real IELTS Speaking Test environment. By combining cutting-edge **Speech Recognition (STT)**, **Pronunciation Assessment**, and **Large Language Models (LLMs)**, the system provides instantaneous, highly accurate feedback mapped directly to the official IELTS Band descriptors.
+**LexiLearn Speaking System** is an EdTech platform designed to simulate the IELTS Speaking Test environment. It combines **Speech Recognition (STT)**, transparent acoustic diagnostics, and **Large Language Models (LLMs)** to provide transcript-grounded learning feedback.
 
-Whether users are casually practicing a specific topic or engaging in a full, time-pressured Mock Exam, the system evaluates them across the 4 key criteria: **Fluency & Coherence, Lexical Resource, Grammatical Range & Accuracy, and Pronunciation**.
+Whether users are practicing a topic or taking a timed mock exam, the system evaluates language criteria and returns a compatibility pronunciation estimate. That estimate is diagnostic until a validated phoneme-level engine is added.
 
 ## ⚙️ How It Works (System Architecture)
 
@@ -32,15 +32,15 @@ graph TD
     FE[💻 React Frontend<br/>MediaRecorder API]
     BE[⚙️ FastAPI Backend<br/>Token & Logic Service]
     DB[(🗄️ SQL Server<br/>Wallets & Sessions)]
-    Azure[☁️ Azure Speech<br/>Pronunciation Assessment]
+    Whisper[☁️ OpenAI Transcription<br/>Authoritative Transcript]
     LLM[🧠 Google Gemini<br/>Linguistic Evaluation]
 
     %% Flow
     User -- "Records Audio" --> FE
     FE -- "Sends Audio Blob" --> BE
     BE -- "Validates Tokens" --> DB
-    BE -- "Forwards Audio" --> Azure
-    Azure -- "Returns Transcript &<br/>Phoneme Scores" --> BE
+    BE -- "Sends normalized WAV" --> Whisper
+    Whisper -- "Returns transcript &<br/>timing evidence" --> BE
     BE -- "Sends Transcript" --> LLM
     LLM -- "Returns Lexical/Grammar<br/>Analysis & Sub-bands" --> BE
     BE -- "Aggregates Final<br/>IELTS Band Score" --> DB
@@ -55,23 +55,19 @@ graph TD
     
     class FE frontend;
     class BE backend;
-    class Azure,LLM ai;
+    class Whisper,LLM ai;
     class DB db;
 ```
 
 ### 🧠 The Assessment Pipeline
 
 1. **Audio Acquisition:** The React frontend captures user audio via the native `MediaRecorder` API, providing visual feedback of voice activity.
-2. **Pronunciation Processing:** The raw audio is streamed/sent to the backend, which proxies it to **Azure Speech Services**. Azure performs deep phoneme-level analysis, returning granular scores for:
-   - *Accuracy* (Correct phoneme pronunciation)
-   - *Fluency* (Speech rate and pauses)
-   - *Prosody* (Intonation and stress)
-   - *Completeness* (Omitted words)
+2. **Authoritative Transcription:** The backend normalizes the recording to 16 kHz WAV and sends it to OpenAI `gpt-transcribe` with English and IELTS context hints. `whisper-1` remains selectable through `OPENAI_TRANSCRIPTION_MODEL` only for temporary timestamp compatibility. Acoustic values shown by the current UI are diagnostic proxies, not phoneme-level or official IELTS pronunciation scores.
 3. **Linguistic Evaluation:** The generated text transcript is forwarded to an LLM (Google Gemini / GPT-4o / DeepSeek). The AI acts as a certified IELTS examiner, analyzing the transcript for:
    - Idiomatic language and high-level vocabulary (C1/C2 words).
    - Complex grammatical structures vs. repeated simple sentences.
    - Grammatical errors (and provides corrected suggestions).
-4. **Scoring & Aggregation:** The backend aggregates Azure's acoustic metrics and the LLM's linguistic metrics. Using a specialized mathematical algorithm, it calculates the sub-scores and the **Overall IELTS Band** (rounded to the nearest 0.5).
+4. **Scoring & Aggregation:** The backend combines timing diagnostics with the LLM's linguistic metrics and returns the existing UI contract. Pronunciation remains explicitly marked diagnostic until a validated pronunciation engine or calibrated model is added.
 5. **Token Economy:** The transaction is logged, and tokens are deducted from the user's `UserTokenWallet` based on their active subscription tier.
 
 ### 💰 Token Economy & Subscription Logic
@@ -105,7 +101,7 @@ sequenceDiagram
 ### 🎙️ Student Capabilities
 * **Interactive Mock Exams:** Full simulations covering Part 1, Part 2 (Cue Card with 1-min prep), and Part 3.
 * **Targeted Practice:** Browse hundreds of topics and practice specific questions at will.
-* **Color-Coded Feedback:** Word-by-word visual feedback. Green for great pronunciation, Red for mispronunciations, and highlights for advanced vocabulary.
+* **Color-Coded Feedback:** Word-by-word recognition-confidence feedback and highlights for advanced vocabulary. The colors are not phoneme-level pronunciation grades.
 * **Token Wallet System:** A dynamic credit system where practices and tests cost tokens. Users can upgrade plans or claim daily guest rewards.
 * **Guest Trials:** Device-fingerprint-based tracking allows new users to try the system without creating an account.
 
@@ -129,9 +125,9 @@ sequenceDiagram
 * **JWT Authentication:** Secure, stateless session management with Google OAuth integration.
 
 **AI & External Services:**
-* **Azure Cognitive Services:** Pronunciation Assessment API.
+* **OpenAI Transcription:** `gpt-transcribe` is the default authoritative English transcript provider.
 * **Google Generative AI (Gemini):** Advanced semantic analysis and grammar correction.
-* **Deepgram:** (Optional) Ultra-fast streaming transcription.
+* **Browser Speech Recognition:** Optional local live preview; the saved transcript always comes from the backend provider.
 * **Azure Blob Storage:** Persistent storage for user audio records.
 
 ## 🚀 Getting Started
@@ -140,7 +136,7 @@ sequenceDiagram
 * Python 3.11+
 * Node.js 18+
 * An active **SQL Server** instance (e.g., Azure SQL).
-* API Keys for **Azure Speech** and **Google Gemini**.
+* API keys for **OpenAI** and the configured LLM provider (Google Gemini by default).
 
 ### 2. Backend Setup
 ```bash

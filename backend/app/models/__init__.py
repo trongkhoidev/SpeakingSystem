@@ -3,6 +3,7 @@
 from .audio import (
     AudioProcessRequest,
     DeepgramTranscriptResponse,
+    TranscriptionResponse,
     AzurePronunciationResult,
     PhonemeDetail,
 )
@@ -16,6 +17,7 @@ from .assessment import (
 __all__ = [
     "AudioProcessRequest",
     "DeepgramTranscriptResponse",
+    "TranscriptionResponse",
     "AzurePronunciationResult",
     "PhonemeDetail",
     "IELTSAssessmentResult",

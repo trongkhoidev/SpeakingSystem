@@ -37,7 +37,7 @@ async def assess_speech(
     """
     Main assessment endpoint.
     Process speech through the full AI pipeline:
-      Stage 0 (Gatekeeper) → Stage 1 (Azure) → Stage 2 (LLM) → Scoring
+      Whisper transcript → Gatekeeper → acoustic diagnostics → LLM → Scoring
     
     Fields:
       - audio_file: WAV/WebM audio file

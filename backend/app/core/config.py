@@ -24,18 +24,14 @@ class Settings(BaseSettings):
     PORT: int = int(os.getenv("PORT", 8000))
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
     
-    # Deepgram
-    DEEPGRAM_API_KEY: str = os.getenv("DEEPGRAM_API_KEY", "")
-    DEEPGRAM_MODEL: str = os.getenv("DEEPGRAM_MODEL", "nova-3")
-    
-    # Azure Speech
-    AZURE_SPEECH_KEY: str = os.getenv("AZURE_SPEECH_KEY", "")
-    AZURE_SPEECH_REGION: str = os.getenv("AZURE_SPEECH_REGION", "eastasia")
-    
     # LLM (Gemini, GPT, or DeepSeek)
     LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "gemini")  # gemini, openai, or deepseek
     GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY")
     OPENAI_API_KEY: Optional[str] = os.getenv("OPENAI_API_KEY")
+    OPENAI_TRANSCRIPTION_MODEL: str = os.getenv("OPENAI_TRANSCRIPTION_MODEL", "gpt-transcribe")
+    OPENAI_TRANSCRIPTION_TIMEOUT_SECONDS: float = float(
+        os.getenv("OPENAI_TRANSCRIPTION_TIMEOUT_SECONDS", "90")
+    )
     DEEPSEEK_API_KEY: Optional[str] = os.getenv("DEEPSEEK_API_KEY")
     GROQ_API_KEY: Optional[str] = os.getenv("GROQ_API_KEY")
     

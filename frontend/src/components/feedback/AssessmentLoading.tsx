@@ -12,9 +12,9 @@ const STAGES = [
     bg: '#EEF0FD',
   },
   {
-    id: 'azure',
+    id: 'acoustic',
     label: 'Phân tích âm học',
-    description: 'Azure AI đang chấm điểm phát âm...',
+    description: 'Đang tổng hợp tín hiệu âm thanh và transcript...',
     icon: Mic2,
     color: '#22A06B',
     bg: '#E6F9F0',
@@ -75,7 +75,7 @@ export function AssessmentLoading() {
 
       {/* Progress dots */}
       <div className="flex gap-2">
-        {STAGES.map((s, i) => (
+        {STAGES.map((_, i) => (
           <div
             key={i}
             className="rounded-full transition-all duration-500"

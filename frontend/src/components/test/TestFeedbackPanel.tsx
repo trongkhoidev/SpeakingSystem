@@ -95,9 +95,9 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
 
             <div className="grid grid-cols-3 gap-6 bg-slate-50 p-6 rounded-3xl">
               {[
-                { label: 'Accuracy', val: feedback.azure_pronunciation?.accuracy_score, color: 'emerald' },
-                { label: 'Fluency', val: feedback.azure_pronunciation?.fluency_score, color: 'blue' },
-                { label: 'Prosody', val: feedback.azure_pronunciation?.prosody_score, color: 'purple' }
+                { label: 'ASR clarity*', val: feedback.azure_pronunciation?.accuracy_score, color: 'emerald' },
+                { label: 'Timing proxy*', val: feedback.azure_pronunciation?.fluency_score, color: 'blue' },
+                { label: 'Prosody proxy*', val: feedback.azure_pronunciation?.prosody_score, color: 'purple' }
               ].map(m => (
                 <div key={m.label} className="text-center">
                   <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">{m.label}</p>
@@ -117,6 +117,11 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
                 </div>
               ))}
             </div>
+            {feedback.azure_pronunciation?.diagnostic_only && (
+              <p className="text-xs text-amber-700">
+                * Chỉ số chẩn đoán, không phải điểm phát âm phoneme chính thức.
+              </p>
+            )}
           </div>
 
           {/* New Section: Content & Semantic Errors */}

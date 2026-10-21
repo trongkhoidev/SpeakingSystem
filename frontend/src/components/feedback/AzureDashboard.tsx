@@ -17,6 +17,7 @@ interface AzureDashboardProps {
     prosody_score: number;
     completeness_score: number;
     pronunciation_score: number;
+    diagnostic_only?: boolean;
   };
   bandScores: {
     FC: number;
@@ -34,11 +35,11 @@ export function AzureDashboard({ results, bandScores }: AzureDashboardProps) {
     { label: "Pronunciation", score: bandScores.PRON, icon: Smile, color: "from-emerald-500/20 to-emerald-400/5", border: "border-emerald-500/30", text: "text-emerald-400" }
   ];
 
-  const azureMetrics = [
-    { label: "Accuracy", value: results.accuracy_score, icon: Check, barColor: "bg-emerald-400" },
-    { label: "Fluency", value: results.fluency_score, icon: Activity, barColor: "bg-blue-400" },
-    { label: "Prosody", value: results.prosody_score, icon: Zap, barColor: "bg-amber-400" },
-    { label: "Completeness", value: results.completeness_score, icon: Monitor, barColor: "bg-indigo-400" }
+  const acousticMetrics = [
+    { label: "ASR clarity proxy", value: results.accuracy_score, icon: Check, barColor: "bg-emerald-400" },
+    { label: "Timing proxy", value: results.fluency_score, icon: Activity, barColor: "bg-blue-400" },
+    { label: "Prosody proxy", value: results.prosody_score, icon: Zap, barColor: "bg-amber-400" },
+    { label: "Transcript coverage", value: results.completeness_score, icon: Monitor, barColor: "bg-indigo-400" }
   ];
 
   return (
@@ -65,18 +66,18 @@ export function AzureDashboard({ results, bandScores }: AzureDashboardProps) {
         ))}
       </div>
 
-      {/* Azure Detailed Metrics */}
+      {/* Provider-neutral diagnostic metrics */}
       <div className="p-10 rounded-[3rem] bg-white/[0.03] border border-white/5 space-y-8 glass-card">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3 text-white/40 font-black tracking-widest text-[11px] uppercase">
             <span className="w-8 h-[1px] bg-white/20" />
-            Azure Acoustic Metrics
+            Speech diagnostics
           </div>
           <span className="text-xl font-black text-white/80 drop-shadow-sm">{results.pronunciation_score.toFixed(0)}%</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-10">
-          {azureMetrics.map((m, i) => (
+          {acousticMetrics.map((m, i) => (
             <div key={i} className="space-y-4 group">
               <div className="flex items-center justify-between font-bold text-sm tracking-tight text-white/60">
                 <div className="flex items-center gap-3">
@@ -94,6 +95,11 @@ export function AzureDashboard({ results, bandScores }: AzureDashboardProps) {
             </div>
           ))}
         </div>
+        {results.diagnostic_only && (
+          <p className="text-xs leading-relaxed text-amber-200/70">
+            Các chỉ số này chỉ hỗ trợ chẩn đoán từ transcript/timing, không phải điểm phát âm phoneme chính thức.
+          </p>
+        )}
       </div>
     </div>
   );

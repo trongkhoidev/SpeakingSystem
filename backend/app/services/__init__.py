@@ -1,13 +1,13 @@
 """Service layer for external API integrations."""
 
-from .deepgram_service import DeepgramService
-from .azure_service import AzureService
+from .whisper_service import WhisperService
+from .acoustic_service import AcousticService
 from .llm_service import LLMService
 from .scoring_service import ScoringService
 
 __all__ = [
-    "DeepgramService",
-    "AzureService", 
+    "WhisperService",
+    "AcousticService",
     "LLMService",
     "ScoringService",
 ]
