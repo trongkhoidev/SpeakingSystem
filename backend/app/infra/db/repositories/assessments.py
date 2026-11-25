@@ -70,3 +70,11 @@ def daily_cost(db, day=None):
 
 def audit_by_request(db, correlation):
     return db.query(AssessmentAudit).filter_by(request_id=correlation).order_by(AssessmentAudit.created_at).all()
+
+
+
+def pending_guest_practices(db, guest_id):
+    return db.query(AssessmentSubmission).filter(
+        AssessmentSubmission.principal == guest_id, AssessmentSubmission.scope == "practice",
+        AssessmentSubmission.result_json.is_(None), AssessmentSubmission.expires_at > utc_now(),
+    ).count()

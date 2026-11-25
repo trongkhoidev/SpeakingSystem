@@ -12,6 +12,7 @@ from app.infra.db.models import CustomQuestion, PracticeAnswer, PracticeSession,
 from app.domain.guards import is_guest, principal_id
 from app.domain.ownership import require_owner
 from app.infra.db.repositories.assessments import practice_session
+from app.integrations.storage import BlobService
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,44 @@ def get_user_sessions(current_user, db):
 
     return result
 
+def _saved_assessment(answer, question, feedback):
+    if not answer:
+        return None
+
+    def decode(value, default):
+        if not value:
+            return default
+        try:
+            return json.loads(value) or default
+        except (ValueError, TypeError):
+            return default
+
+    def score(value):
+        return float(value) if value is not None else None
+
+    metrics = {
+        name: score(getattr(answer, name))
+        for name in ("accuracy_score", "fluency_score", "completeness_score", "prosody_score")
+    }
+    audio_url = None
+    if answer.audio_blob_url and answer.audio_status not in {"pending", "failed"}:
+        audio_url = BlobService().get_signed_url(answer.audio_blob_url)
+
+    return {
+        "id": answer.id, "question_id": question.id, "user_id": question.user_id,
+        "student_transcript": answer.student_transcript or "",
+        "band_scores": {"FC": score(answer.fc_band), "LR": score(answer.lr_band),
+                        "GRA": score(answer.gra_band), "PRON": score(answer.pronunciation_band)},
+        "overall_band": score(answer.overall_band),
+        "color_coded_transcript": decode(answer.word_details, []),
+        "feedback_json": feedback or {},
+        "azure_pronunciation": metrics,
+        "speech_evidence": decode(answer.speech_evidence, None),
+        "audio_url": audio_url, "audio_status": answer.audio_status,
+        "request_id": answer.request_id,
+    }
+
+
 def get_session_questions(session_id, current_user, db):
     user_id = principal_id(current_user)
     require_owner(practice_session(db, session_id), current_user, detail="Session not found")
@@ -122,6 +161,7 @@ def get_session_questions(session_id, current_user, db):
             "part": q.part,
             "status": "answered" if answer else "pending",
             "feedback": feedback,
+            "assessment": _saved_assessment(answer, q, feedback),
             "overall_band": answer.overall_band if answer else None
         })
 

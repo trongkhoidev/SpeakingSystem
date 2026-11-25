@@ -1,5 +1,6 @@
 """Billing, plans, and token usage routes."""
 from app.infra.db.repositories import select_rows
+from app.infra.db.repositories.wallet import lock_user
 from datetime import datetime, timedelta
 import logging
 from app.domain.admin_audit import audit
@@ -75,6 +76,7 @@ def request_subscribe_plan(plan_code, transfer_ref, note, duration_months, curre
     if plan_code == "free" or int(plan["price_vnd"]) <= 0:
         raise HTTPException(status_code=400, detail="This plan cannot be purchased")
 
+    lock_user(db, user.id)
     pending = select_rows(db, SubscriptionRequest).filter(
         SubscriptionRequest.user_id == user.id,
         SubscriptionRequest.status == "pending",

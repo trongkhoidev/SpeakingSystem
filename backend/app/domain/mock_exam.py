@@ -159,6 +159,7 @@ class TestService:
                 parsed_feedback = _json.loads(answer.llm_result) if answer.llm_result else None
             except (ValueError, TypeError):
                 parsed_feedback = None
+            fields = parsed_feedback if isinstance(parsed_feedback, dict) else {}
 
             results.append({
                 "id": answer.id,
@@ -183,7 +184,12 @@ class TestService:
                     "fluency_score": _num(answer.fluency_score),
                     "prosody_score": _num(answer.prosody_score),
                 },
-                "feedback_json": parsed_feedback
+                "feedback_json": parsed_feedback,
+                "band_scores": {"FC": _num(answer.fc_band), "LR": _num(answer.lr_band),
+                                "GRA": _num(answer.gra_band), "PRON": _num(answer.pronunciation_band)},
+                "thought_process": fields.get("thought_process"),
+                "content_errors": fields.get("content_errors"),
+                "upgrader": fields.get("upgrader"),
             })
 
         # Derive a meaningful test type label from session config

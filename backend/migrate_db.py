@@ -77,11 +77,13 @@ def migrate(bind=engine):
                     conn.execute(CreateIndex(index))
 
         for table, checks in CHECKS.items():
-            existing = set(conn.execute(text(
-                "SELECT name FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(:table)"
-            ), {"table": f"dbo.{table}"}).scalars())
+            existing = dict(conn.execute(text(
+                "SELECT name, is_not_trusted FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(:table)"
+            ), {"table": f"dbo.{table}"}).tuples().all())
             for column, condition in checks.items():
                 name = f"ck_{table}_{column}"
+                if name in existing and not existing[name]:
+                    continue
                 count = conn.exec_driver_sql(f"SELECT COUNT_BIG(*) FROM dbo.{table} WHERE NOT ({condition})").scalar_one()
                 if count:
                     violations[name] = count
@@ -91,9 +93,16 @@ def migrate(bind=engine):
                     conn.exec_driver_sql(f"ALTER TABLE dbo.{table} WITH {mode} ADD CONSTRAINT {name} CHECK ({condition})")
 
         conn.exec_driver_sql("DROP INDEX IF EXISTS ix_users_id ON dbo.users")
-        for batch in Path(__file__).with_name("create_triggers.sql").read_text().split("\nGO"):
-            if batch.strip():
-                conn.exec_driver_sql(batch.strip())
+        for raw in Path(__file__).with_name("create_triggers.sql").read_text().split("\nGO"):
+            batch = raw.strip()
+            if not batch:
+                continue
+            if batch.startswith("CREATE OR ALTER TRIGGER "):
+                name = batch.split()[4]
+                current = conn.execute(text("SELECT OBJECT_DEFINITION(OBJECT_ID(:name))"), {"name": name}).scalar_one()
+                if current and current.strip() == batch:
+                    continue
+            conn.exec_driver_sql(batch)
     return violations
 
 

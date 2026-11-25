@@ -274,7 +274,10 @@ export function PracticeModePage() {
   const loadSession = async (session: Session) => {
     try {
       const res = await api.get(`/practice/sessions/${session.id}/questions`);
-      setQuestions(res.data);
+      setQuestions(res.data.map((question: Question & { assessment?: Question['feedback'] }) => ({
+        ...question,
+        feedback: question.assessment ?? question.feedback,
+      })));
       setSessionTitle(session.title);
       setActiveIndex(0);
       setView('practice');

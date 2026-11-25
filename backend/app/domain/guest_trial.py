@@ -3,6 +3,7 @@ from app.infra.db.repositories import select_rows
 import logging
 from sqlalchemy.orm import Session
 from app.infra.db.models import GuestTrial
+from app.infra.db.repositories.assessments import pending_guest_practices
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ class TrialService:
         return (trial.practice_count * PRACTICE_COST) + (trial.test_count * TEST_COST)
 
     @staticmethod
-    def _remaining_points(trial: GuestTrial) -> int:
+    def remaining_points(trial: GuestTrial) -> int:
         return max(0, TOTAL_TRIAL_POINTS - TrialService._used_points(trial))
 
     @staticmethod
@@ -53,16 +54,18 @@ class TrialService:
         return trial
 
     @staticmethod
-    def can_practice(db: Session, guest_id: str, *, commit=True) -> bool:
+    def can_practice(db: Session, guest_id: str, *, commit=True, principal=None) -> bool:
         """Check if guest can perform more practices."""
         trial = TrialService.get_or_create_trial(db, guest_id, commit=commit, lock=not commit)
-        return TrialService._remaining_points(trial) >= PRACTICE_COST
+        reserved = pending_guest_practices(db, principal) * PRACTICE_COST if principal else 0
+        return TrialService.remaining_points(trial) - reserved >= PRACTICE_COST
 
     @staticmethod
-    def can_test(db: Session, guest_id: str, *, commit=True) -> bool:
+    def can_test(db: Session, guest_id: str, *, commit=True, principal=None) -> bool:
         """Check if guest can perform more mock tests."""
         trial = TrialService.get_or_create_trial(db, guest_id, commit=commit, lock=not commit)
-        return TrialService._remaining_points(trial) >= TEST_COST
+        reserved = pending_guest_practices(db, principal) * PRACTICE_COST if principal else 0
+        return TrialService.remaining_points(trial) - reserved >= TEST_COST
 
     @staticmethod
     def increment_practice(db: Session, guest_id: str, *, commit=True):
@@ -84,7 +87,7 @@ class TrialService:
     def get_status(db: Session, guest_id: str):
         """Get guest trial status."""
         trial = TrialService.get_or_create_trial(db, guest_id)
-        remaining_points = TrialService._remaining_points(trial)
+        remaining_points = TrialService.remaining_points(trial)
         return {
             "guest_id": guest_id,
             "practice_count": trial.practice_count,

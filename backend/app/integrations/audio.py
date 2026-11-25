@@ -80,6 +80,16 @@ async def _probe(path: str, format_name: str) -> float:
     return max(ends) - first if ends else 0
 
 
+class IngestGuard:
+    identify = staticmethod(_format_for)
+
+    @staticmethod
+    async def inspect(path: str, format_name: str) -> float:
+        duration = await _probe(path, format_name)
+        _duration_guard(duration)
+        return duration
+
+
 class AudioPreprocessor:
     @staticmethod
     async def get_audio_duration(audio_data: bytes) -> float:
@@ -87,13 +97,12 @@ class AudioPreprocessor:
 
     @staticmethod
     async def prepare(audio_data: bytes, *, transcode: bool = True) -> tuple[bytes, float, str]:
-        format_name = _format_for(audio_data)
+        format_name = IngestGuard.identify(audio_data)
         with TemporaryDirectory(prefix="lexilearn-audio-") as directory:
             source = Path(directory) / "input"
             await asyncio.to_thread(source.write_bytes, audio_data)
             try:
-                duration = await _probe(str(source), format_name)
-                _duration_guard(duration)
+                duration = await IngestGuard.inspect(str(source), format_name)
                 if not transcode:
                     return b"", duration, format_name
                 pcm = await _run(

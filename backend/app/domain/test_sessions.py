@@ -30,7 +30,7 @@ def start_test(config, current_user, db):
     """Start a new test session and return questions. Charged only once the session exists."""
     if is_guest(current_user):
         trial_key = current_user["fingerprint"]
-        if not TrialService.can_test(db, trial_key, commit=False):
+        if not TrialService.can_test(db, trial_key, commit=False, principal=current_user["id"]):
             raise HTTPException(
                 status_code=403,
                 detail="Guest trial quota reached. Please sign in with Google to continue."

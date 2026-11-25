@@ -24,7 +24,7 @@ from app.domain.wallet import TokenService
 from app.infra.assessment_metrics import stt_cost
 from app.infra.config import settings
 from app.infra.db.models import (
-    AssessmentAudit, PracticeAnswer, PracticeSession, TestSession as ExamSession,
+    AssessmentAudit, CustomQuestion, PracticeAnswer, PracticeSession, TestSession as ExamSession,
     TokenReservation, TokenTransaction,
 )
 from app.infra.db.repositories.assessments import utc_now
@@ -106,6 +106,8 @@ class AssessmentScenarios(DBTestCase):
         stt.assert_awaited_once()
         self.llm.assert_awaited_once()
         self.assertEqual(self.balance("learner"), 90)
+        ledger = self.client.get(f"{API}/billing/transactions", headers=_auth("learner")).json()["transactions"]
+        self.assertEqual([(tx["amount"], tx["balance_after"]) for tx in ledger if tx["kind"] == "commit"], [(-10, 90)])
         with self.db() as db:
             answer = db.query(PracticeAnswer).one()
             audit = db.query(AssessmentAudit).one()
@@ -117,6 +119,27 @@ class AssessmentScenarios(DBTestCase):
             self.assertEqual(db.query(TokenTransaction).filter_by(kind="commit").count(), 1)
             self.assertEqual(db.query(TokenReservation).one().status, "committed")
         self.assertEqual(self.submit(key="one-recording", data=wav_bytes(3)).status_code, 409)
+
+    def test_owned_practice_can_reopen_saved_feedback_and_neutral_evidence(self):
+        self.add_user("learner", balance=100)
+        self.fake_pipeline()
+        with self.db() as db:
+            session = PracticeSession(user_id="learner", title="My practice")
+            db.add(session)
+            db.flush()
+            question = CustomQuestion(
+                user_id="learner", session_id=session.id, part=1, question_text="Describe a park.",
+            )
+            db.add(question)
+            db.flush()
+            session_id, question_id = session.id, question.id
+            db.commit()
+        response = self.submit(key="persisted-question", custom_question_id=question_id, question_id=question_id)
+        self.assertEqual(response.status_code, 200, response.text)
+        saved = self.client.get(f"{API}/practice/sessions/{session_id}/questions", headers=_auth("learner")).json()[0]
+        self.assertEqual(saved["feedback"], response.json()["feedback_json"])
+        self.assertEqual(saved["assessment"]["color_coded_transcript"][0]["color"], "neutral")
+        self.assertEqual(saved["assessment"]["id"], response.json()["id"])
 
     def test_timeout_releases_hold_and_does_not_persist_answer(self):
         self.add_user("learner", balance=100)

@@ -99,7 +99,7 @@ def _begin(db, submission, scope, fingerprint, service):
 
     if submission.practice:
         if is_guest(user):
-            if not TrialService.can_practice(db, user["fingerprint"], commit=False):
+            if not TrialService.can_practice(db, user["fingerprint"], commit=False, principal=submission.owner):
                 raise HTTPException(403, "Guest trial quota reached. Please sign in with Google to continue.")
         else:
             if submission.custom_id:
@@ -185,6 +185,8 @@ def _audit(db, submission, metrics, outcome):
         provider=metrics.provider, model=metrics.model, audio_seconds=metrics.audio_seconds,
         latency_ms=json.dumps(metrics.measures), cost_usd=metrics.cost_usd, outcome=outcome,
     ))
+
+
 def _warn_budget(db):
     try:
         total = repo.daily_cost(db)
@@ -259,12 +261,6 @@ async def submit_recording(
     result = None
     try:
         async with asyncio.timeout(settings.ASSESSMENT_TIMEOUT_SECONDS):
-            audio = await read_audio_upload(audio_file)
-            owner = principal_id(current_user)
-            scope = f"test:{session_id}" if session_id else "practice"
-            key, fingerprint = _identity(owner, scope, idempotency_key, audio, question_id, question_text, custom_id, part)
-            submission = Submission(current_user, owner, key, str(uuid.uuid4()), custom_id, session_id, part)
-
             # Do not reserve a token or start paid work until an assessment slot is available.
             try:
                 await asyncio.wait_for(assessment_slots.acquire(), settings.ASSESSMENT_QUEUE_TIMEOUT_SECONDS)
@@ -272,6 +268,13 @@ async def submit_recording(
             except TimeoutError:
                 raise HTTPException(429, "Assessment queue is full. Please retry.", headers={"Retry-After": "2"}) from None
             metrics.measures["queue"] = round((time.monotonic() - entered) * 1000, 2)
+            audio = await read_audio_upload(audio_file)
+            owner = principal_id(current_user)
+            scope = f"test:{session_id}" if session_id else "practice"
+            key, fingerprint = await asyncio.to_thread(
+                _identity, owner, scope, idempotency_key, audio, question_id, question_text, custom_id, part,
+            )
+            submission = Submission(current_user, owner, key, str(uuid.uuid4()), custom_id, session_id, part)
             try:
                 replay = await run_db(_begin, db, submission, scope, fingerprint, service)
             except ConcurrentWrite:

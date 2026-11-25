@@ -157,7 +157,7 @@ def guest_login(request, db):
         ip=ip,
     )
 
-    if TrialService._remaining_points(trial) <= 0:
+    if TrialService.remaining_points(trial) <= 0:
         raise HTTPException(
             status_code=403,
             detail="Guest trial quota reached on this device. Please sign in with Google to continue."
