@@ -83,7 +83,7 @@ export function SpeechEvidencePanel({ results, bandScores }: SpeechEvidencePanel
               <div className="h-2.5 w-full bg-white/5 rounded-full overflow-hidden p-0.5 border border-white/5">
                 <div 
                   className={cn("h-full rounded-full transition-all duration-1000 ease-out shadow-sm", m.barColor)} 
-                  style={{ width: `${m.value ?? 0}%` }} 
+                  style={{ width: `${m.value ?? 0}%` }}
                 />
               </div>
             </div>
