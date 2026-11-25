@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     DEEPSEEK_API_KEY: Optional[str] = os.getenv("DEEPSEEK_API_KEY")
     GROQ_API_KEY: Optional[str] = os.getenv("GROQ_API_KEY")
     
+    # Speech-to-text. "local" runs the whisper-1 weights (large-v2) with faster-whisper on this
+    # machine: free, and it returns the word timing the pronunciation formula needs.
+    # "openai" calls the OpenAI transcription API instead.
+    TRANSCRIPTION_PROVIDER: str = "local"
+    LOCAL_WHISPER_MODEL: str = "large-v2"
+    # Apple GPU (MPS) is about 2x faster than CPU on Apple Silicon. Falls back to CPU int8 when unavailable.
+    LOCAL_WHISPER_DEVICE: str = "mps"
+    LOCAL_WHISPER_COMPUTE_TYPE: str = "float16"
+
     # Azure SQL
     DB_SERVER: str = os.getenv("DB_SERVER", "")
     DB_NAME: str = os.getenv("DB_NAME", "")
@@ -68,6 +77,12 @@ class Settings(BaseSettings):
     AZURE_STORAGE_CONNECTION_STRING: str = os.getenv("AZURE_STORAGE_CONNECTION_STRING", "")
     AUDIO_STORAGE_BUCKET: str = os.getenv("AUDIO_STORAGE_BUCKET", "audio-recordings")
     
+    # Business rules
+    MAX_AUDIO_UPLOAD_BYTES: int = 25 * 1024 * 1024  # same ceiling as the transcription API
+    EXPLAIN_MORE_COST: int = 2  # tokens charged per "explain more" call
+    SOCIAL_REWARD_ENABLED: bool = False  # follow rewards cannot be verified server-side yet
+    MAX_NEW_GUEST_TRIALS_PER_IP_PER_DAY: int = 10
+
     # CORS
     @property
     def CORS_ORIGINS(self) -> list[str]:

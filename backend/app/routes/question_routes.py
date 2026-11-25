@@ -7,6 +7,7 @@ import uuid
 from ..core.database import get_db
 from ..routes.auth_routes import get_current_user
 from ..models.sqlalchemy_models import User, Question, CustomQuestion
+from ..utils.guards import principal_id, require_registered_user
 from ..models.schemas import (
     Question as QuestionSchema,
     CustomQuestionBase,
@@ -35,6 +36,7 @@ async def create_custom_question(
     db: Session = Depends(get_db)
 ):
     """Create a new custom question for the current user."""
+    require_registered_user(current_user)  # guests have no users row for the foreign key
     new_question = CustomQuestion(
         id=str(uuid.uuid4()),
         question_text=question_data.question_text,
@@ -56,7 +58,7 @@ async def get_custom_questions(
 ):
     """Get all custom questions created by the current user."""
     questions = db.query(CustomQuestion).filter(
-        CustomQuestion.user_id == current_user.id
+        CustomQuestion.user_id == principal_id(current_user)
     ).all()
     
     return questions

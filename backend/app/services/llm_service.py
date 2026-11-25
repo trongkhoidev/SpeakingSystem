@@ -185,6 +185,39 @@ class LLMService:
                 "overall_advice": "Error"
             }
 
+    async def explain_more(self, criterion: str, original_reasoning: str, transcript: str) -> Dict[str, Any]:
+        """Explain one criterion's score in depth: Vietnamese explanation, English examples."""
+        prompt = f"""
+        You are a strict IELTS Speaking examiner. A learner's answer was graded for the criterion "{criterion}" with this reasoning:
+        "{original_reasoning}"
+
+        Learner transcript:
+        "{transcript}"
+
+        Explain in depth WHY this score was given, quoting the transcript where possible, and what the learner must change to reach the next band.
+        Output JSON ONLY with exactly these keys:
+        {{
+            "detailed_explanation": "Giải thích chi tiết bằng tiếng Việt, dẫn chứng cụ thể từ bài nói.",
+            "examples": ["2-3 short English sentences the learner could use instead"]
+        }}
+        """
+        raw = await self._generate_json(prompt)
+        explanation = str(raw.get("detailed_explanation") or "").strip()
+        if not explanation:
+            raise ValueError("Model returned an empty explanation")
+        examples = [str(e).strip() for e in (raw.get("examples") or []) if str(e).strip()]
+        return {"detailed_explanation": explanation, "examples": examples[:5]}
+
+    async def _generate_json(self, prompt: str) -> Dict[str, Any]:
+        """Send one JSON-mode prompt to the configured provider."""
+        if self.provider == "deepseek":
+            return await self._call_deepseek(prompt)
+        if self.provider == "groq":
+            return await self._call_groq(prompt)
+        if self.provider == "gemini":
+            return await self._call_gemini_stage2(prompt)
+        return await self._call_openai_stage2(prompt)
+
     async def _call_deepseek(self, prompt: str) -> Dict[str, Any]:
         """Unified call to DeepSeek API using OpenAI SDK."""
         if not self.deepseek_key:
@@ -314,7 +347,7 @@ class LLMService:
         client = AsyncOpenAI(api_key=self.openai_key)
         try:
             response = await client.chat.completions.create(
-                model="gpt-4-turbo-preview",
+                model="gpt-4o-mini",  # same model the fallback log message names
                 messages=[{"role": "user", "content": prompt}],
                 response_format={ "type": "json_object" },
                 temperature=0.3

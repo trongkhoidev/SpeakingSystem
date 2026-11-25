@@ -1,10 +1,14 @@
-"""Low-cost acoustic diagnostics derived from Whisper timing evidence.
+"""Acoustic evidence for the pronunciation band, derived from transcription output.
 
-These values keep the legacy response contract working. They are diagnostic
-proxies, not Azure-equivalent phoneme or official IELTS pronunciation scores.
+Accuracy comes from ASR confidence, and Fluency and Prosody come from word timing.
+These are proxies, not phoneme-level pronunciation assessment. When the transcription
+returns no timing or confidence evidence, every value is None: the band is unavailable,
+not guessed.
 """
 
 from types import SimpleNamespace
+
+from app.services.scoring_service import ScoringService
 
 
 class AcousticService:
@@ -12,6 +16,8 @@ class AcousticService:
     def assess(transcription, fallback_duration: float):
         words = transcription.words or []
         duration = transcription.duration or fallback_duration
+        evidence_available = bool(words and transcription.confidence > 0)
+
         pauses = []
         for previous, current in zip(words, words[1:]):
             gap = max(0.0, float(current.get("start", 0)) - float(previous.get("end", 0)))
@@ -21,30 +27,36 @@ class AcousticService:
         pause_ratio = min(1.0, sum(pauses) / duration) if duration > 0 else 1.0
         long_pauses = sum(gap >= 1.0 for gap in pauses)
         words_per_minute = len(words) / duration * 60 if duration > 0 else 0.0
-        evidence_available = bool(words and transcription.confidence > 0)
-        # The recommended gpt-transcribe model does not currently return word
-        # timestamps. Keep the legacy numeric UI stable at its former fallback
-        # value while making the missing evidence explicit in metadata.
-        clarity = round(transcription.confidence * 100, 2) if evidence_available else 65.0
-        timing = (
-            round(max(0.0, 100.0 - pause_ratio * 100.0 - long_pauses * 4.0), 2)
-            if evidence_available else 65.0
-        )
+
+        if evidence_available:
+            accuracy = round(transcription.confidence * 100, 2)
+            timing = round(max(0.0, 100.0 - pause_ratio * 100.0 - long_pauses * 4.0), 2)
+        else:
+            accuracy = None
+            timing = None
+
+        pronunciation = ScoringService.pronunciation_raw_score(accuracy, timing, timing)
 
         word_details = [SimpleNamespace(
             word=word["word"],
-            accuracy_score=round(float(word.get("probability") or 0.0) * 100, 2),
+            # Word confidence is only known when the provider returned per-word probabilities.
+            accuracy_score=(
+                round(float(word["probability"]) * 100, 2)
+                if word.get("probability") is not None else None
+            ),
             error_type=None,
             phonemes=[],
         ) for word in words]
+
         raw = {
             "provider": transcription.provider,
             "model": transcription.model,
             "diagnostic_only": True,
             "calibrated": False,
             "evidence_available": evidence_available,
+            "formula": "pronunciation = 0.6 × accuracy + 0.2 × fluency + 0.2 × prosody",
             "limitations": (
-                "ASR confidence and timing are not phoneme-level pronunciation assessment."
+                "ASR confidence and word timing are proxies, not phoneme-level pronunciation assessment."
             ),
             "asr_confidence": transcription.confidence,
             "words_per_minute": round(words_per_minute, 1) if words else None,
@@ -53,10 +65,10 @@ class AcousticService:
             "segments": transcription.segments,
         }
         return SimpleNamespace(
-            accuracy_score=clarity,
+            accuracy_score=accuracy,
             fluency_score=timing,
             prosody_score=timing,
-            pronunciation_score=round(clarity * 0.7 + timing * 0.3, 2),
+            pronunciation_score=round(pronunciation, 2) if pronunciation is not None else None,
             completeness_score=100.0,
             words=word_details,
             raw_response=raw,

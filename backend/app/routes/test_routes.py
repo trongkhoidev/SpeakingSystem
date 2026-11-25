@@ -1,20 +1,39 @@
 """Test exam routes."""
 
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
-from sqlalchemy.orm import Session
 from typing import List
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
 from app.core.database import get_db
-from app.routes.auth_routes import get_current_user
-from app.models.sqlalchemy_models import User, TestSession, ExamSet
-from app.models.schemas import TestSession as TestSessionSchema, TestSessionCreate, TestStartResponse, ExamSet as ExamSetSchema
 from app.models.assessment import IELTSAssessmentResult
-from app.services.test_service import TestService
+from app.models.schemas import ExamSet as ExamSetSchema, TestSession as TestSessionSchema, TestSessionCreate, TestStartResponse
+from app.models.sqlalchemy_models import ExamSet, TestSession, User
+from app.routes.auth_routes import get_current_user
 from app.services.assessment_service import AssessmentService
-from app.services.trial_service import TrialService
+from app.services.blob_service import BlobService
+from app.services.test_service import TestService
 from app.services.token_service import TokenService
+from app.services.trial_service import TrialService
+from app.utils.guards import is_guest, principal_id, read_audio_upload
 
 router = APIRouter(prefix="/test", tags=["test"])
 assessment_service = AssessmentService()
+blob_service = BlobService()
+
+
+def _owns_session(session: TestSession, current_user) -> bool:
+    if is_guest(current_user):
+        return session.user_id is None and session.guest_id == current_user["id"]
+    return session.user_id == current_user.id
+
+
+def _load_owned_session(db: Session, session_id: str, current_user) -> TestSession:
+    session = db.query(TestSession).filter(TestSession.id == session_id).first()
+    # Missing and not-yours get the same 404, so session ids cannot be probed.
+    if not session or not _owns_session(session, current_user):
+        raise HTTPException(status_code=404, detail="Test session not found")
+    return session
 
 
 @router.post("/start", response_model=TestStartResponse)
@@ -23,25 +42,33 @@ def start_test(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Start a new test session and return questions."""
-    user_id = current_user.get("fingerprint") if isinstance(current_user, dict) else current_user.id
-    user_role = current_user.get("role") if isinstance(current_user, dict) else getattr(current_user, "role", "user")
-
-    if user_role == "guest":
-        if not TrialService.can_test(db, user_id):
+    """Start a new test session and return questions. Charged only once the session exists."""
+    if is_guest(current_user):
+        trial_key = current_user["fingerprint"]
+        if not TrialService.can_test(db, trial_key):
             raise HTTPException(
-                status_code=403, 
+                status_code=403,
                 detail="Guest trial quota reached. Please sign in with Google to continue."
             )
-        TrialService.increment_test(db, user_id)
+        cost = None
     else:
         wallet = TokenService.get_or_create_wallet(db, current_user)
-        plan = TokenService.get_effective_plan(db, wallet.plan_code)
-        TokenService.consume_tokens(db, current_user, int(plan["test_start_cost"]))
+        cost = int(TokenService.get_effective_plan(db, wallet.plan_code)["test_start_cost"])
+        TokenService.require_balance(db, current_user, cost)
 
-    session = TestService.create_session(db, user_id=user_id, config=config)
+    session = TestService.create_session(
+        db,
+        config,
+        user_id=None if is_guest(current_user) else current_user.id,
+        guest_id=current_user["id"] if is_guest(current_user) else None,
+    )
     questions = TestService.get_test_questions(db, config=config)
-    
+
+    if is_guest(current_user):
+        TrialService.increment_test(db, trial_key)
+    else:
+        TokenService.consume_tokens(db, current_user, cost)
+
     return {
         "session": session,
         "questions": questions
@@ -59,20 +86,16 @@ async def submit_test_answer(
     db: Session = Depends(get_db)
 ):
     """Submit an answer for a test question and get assessment."""
-    user_id = current_user.get("id") if isinstance(current_user, dict) else current_user.id
-    
-    session = db.query(TestSession).filter(TestSession.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Test session not found")
-    # Allow if session belongs to user, OR if guest session (user_id is None)
-    if session.user_id is not None and session.user_id != user_id:
-        raise HTTPException(status_code=403, detail="Not authorized or session not found")
-        
+    session = _load_owned_session(db, session_id, current_user)
+    if session.completed_at:
+        raise HTTPException(status_code=400, detail="This test has already been completed.")
+
+    audio = await read_audio_upload(audio_file)
     return await assessment_service.run_assessment_pipeline(
-        audio_data=await audio_file.read(),
+        audio_data=audio,
         audio_filename=audio_file.filename or "audio.webm",
         question_text=question_text,
-        user_id=user_id,
+        user_id=principal_id(current_user),
         question_id=question_id,
         session_id=session_id,
         db=db
@@ -86,14 +109,10 @@ def complete_test(
     db: Session = Depends(get_db)
 ):
     """Mark a test session as complete and calculate scores."""
+    _load_owned_session(db, session_id, current_user)  # check ownership before any write
     session = TestService.complete_session(db, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Test session not found")
-    
-    user_id = current_user.get("id") if isinstance(current_user, dict) else current_user.id
-    if session.user_id != user_id:
-        raise HTTPException(status_code=403, detail="Not authorized")
-        
     return session
 
 
@@ -104,17 +123,10 @@ def get_test_report(
     db: Session = Depends(get_db)
 ):
     """Get the detailed report for a test session."""
-    session = db.query(TestSession).filter(TestSession.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Test session not found")
-    user_id = current_user.get("id") if isinstance(current_user, dict) else current_user.id
-    if session.user_id != user_id:
-        raise HTTPException(status_code=403, detail="Not authorized")
-
-    report = TestService.get_session_report(db, session_id)
+    _load_owned_session(db, session_id, current_user)
+    report = TestService.get_session_report(db, session_id, blob_service=blob_service)
     if not report:
         raise HTTPException(status_code=404, detail="Report not available")
-        
     return report
 
 
@@ -123,13 +135,15 @@ def get_test_history(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Get the user's test history."""
-    user_id = current_user.get("id") if isinstance(current_user, dict) else current_user.id
-    return TestService.get_user_test_history(db, user_id)
+    """Get the user's test history. Guests have no stored history."""
+    if is_guest(current_user):
+        return []
+    return TestService.get_user_test_history(db, current_user.id)
+
 
 @router.get("/exam-sets", response_model=List[ExamSetSchema])
 async def get_exam_sets(
     db: Session = Depends(get_db)
 ):
     """Get all available pre-built exam sets."""
-    return db.query(ExamSet).filter(ExamSet.is_active == True).all()
+    return db.query(ExamSet).filter(ExamSet.is_active == True).all()  # noqa: E712

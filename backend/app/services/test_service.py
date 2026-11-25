@@ -9,14 +9,37 @@ from datetime import datetime
 from typing import List, Optional
 from sqlalchemy import func, text
 from app.services.scoring_service import ScoringService
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _num(value) -> float | None:
+    # 0.0 is a real score (e.g. an off-topic answer), so only None means "missing".
+    return float(value) if value is not None else None
+
+
+def _load_json(raw: str | None):
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        return None
 
 
 class TestService:
     @staticmethod
-    def create_session(db: Session, user_id: str, config: TestSessionCreate) -> TestSession:
-        """Create a new test session."""
+    def create_session(
+        db: Session,
+        config: TestSessionCreate,
+        user_id: str | None = None,
+        guest_id: str | None = None,
+    ) -> TestSession:
+        """Create a test session owned by either a registered user or a guest."""
         session = TestSession(
             user_id=user_id,
+            guest_id=guest_id,
             examiner_voice=config.examiner_voice,
             question_count=config.question_count,
             follow_up_enabled=config.follow_up_enabled,
@@ -51,7 +74,7 @@ class TestService:
                             questions.append(q)
                     return questions
                 except Exception as e:
-                    print(f"Error parsing exam set questions: {e}")
+                    logger.warning(f"Could not parse exam set {exam_set.id}: {e}")
 
         # Scenario 2: Random / Custom selection
         question_count = config.question_count or 5
@@ -119,7 +142,7 @@ class TestService:
         return session
 
     @staticmethod
-    def get_session_report(db: Session, session_id: str):
+    def get_session_report(db: Session, session_id: str, blob_service=None):
         """Build a detailed test report."""
         session = db.query(TestSession).filter(TestSession.id == session_id).first()
         if not session:
@@ -140,18 +163,22 @@ class TestService:
                 "id": answer.id,
                 "question": answer.question.question_text if answer.question else "N/A",
                 "part": answer.part_number or (answer.question.part if answer.question else None),
-                "overall_band": float(answer.overall_band) if answer.overall_band else None,
-                "fc_band": float(answer.fc_band) if answer.fc_band else None,
-                "lr_band": float(answer.lr_band) if answer.lr_band else None,
-                "gra_band": float(answer.gra_band) if answer.gra_band else None,
-                "pron_band": float(answer.pronunciation_band) if answer.pronunciation_band else None,
+                "overall_band": _num(answer.overall_band),
+                "fc_band": _num(answer.fc_band),
+                "lr_band": _num(answer.lr_band),
+                "gra_band": _num(answer.gra_band),
+                "pron_band": _num(answer.pronunciation_band),
                 "student_transcript": answer.student_transcript,
-                "audio_url": answer.audio_blob_url,
-                "word_details": _json.loads(answer.word_details) if answer.word_details else None,
+                # Playable links must be signed; a raw blob name cannot be opened by the browser.
+                "audio_url": (
+                    blob_service.get_signed_url(answer.audio_blob_url)
+                    if blob_service and answer.audio_blob_url else None
+                ),
+                "word_details": _load_json(answer.word_details),
                 "azure_pronunciation": {
-                    "accuracy_score": float(answer.accuracy_score) if answer.accuracy_score else None,
-                    "fluency_score": float(answer.fluency_score) if answer.fluency_score else None,
-                    "prosody_score": float(answer.prosody_score) if answer.prosody_score else None,
+                    "accuracy_score": _num(answer.accuracy_score),
+                    "fluency_score": _num(answer.fluency_score),
+                    "prosody_score": _num(answer.prosody_score),
                 },
                 "feedback_json": parsed_feedback
             })
@@ -170,7 +197,7 @@ class TestService:
         return {
             "id": session.id,
             "date": str(session.started_at),
-            "overallBand": float(session.overall_band) if session.overall_band else None,
+            "overallBand": _num(session.overall_band),
             "type": test_type,
             "results": results
         }

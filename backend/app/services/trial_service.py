@@ -31,10 +31,13 @@ class TrialService:
         """Fetch or initialize a guest trial record based on device fingerprint."""
         trial = db.query(GuestTrial).filter(GuestTrial.guest_id == guest_id).first()
         if not trial:
+            now = datetime.utcnow().isoformat()
             trial = GuestTrial(
                 guest_id=guest_id,
                 user_agent=user_agent,
-                last_ip=ip
+                last_ip=ip,
+                created_at=now,
+                last_active=now,
             )
             db.add(trial)
             db.commit()

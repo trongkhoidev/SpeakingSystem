@@ -1,23 +1,31 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-from typing import List, Optional
-import uuid
 import json
+import logging
+import uuid
+from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
 from ..core.database import get_db
-from ..routes.auth_routes import get_current_user
-from ..models.sqlalchemy_models import User, PracticeSession, CustomQuestion, PracticeAnswer, Topic, Question
 from ..models.schemas import TopicWithQuestions
-from pydantic import BaseModel
+from ..models.sqlalchemy_models import CustomQuestion, PracticeAnswer, PracticeSession, Topic, User
+from ..routes.auth_routes import get_current_user
+from ..utils.guards import is_guest, principal_id
 
 router = APIRouter(prefix="/practice", tags=["practice"])
+logger = logging.getLogger(__name__)
+
 
 class QuestionInput(BaseModel):
-    text: str
-    part: int
+    text: str = Field(max_length=2000)
+    part: int = Field(ge=1, le=3)
+
 
 class SessionCreateRequest(BaseModel):
-    title: str
-    questions: List[QuestionInput]
+    title: str = Field(max_length=200)
+    questions: List[QuestionInput] = Field(max_length=50)
+
 
 @router.post("/session")
 async def create_practice_session(
@@ -25,17 +33,15 @@ async def create_practice_session(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    user_id = current_user.get("id") if isinstance(current_user, dict) else current_user.id
-    user_role = current_user.get("role") if isinstance(current_user, dict) else getattr(current_user, "role", "user")
+    user_id = principal_id(current_user)
 
-    if user_role == "guest":
-        # Guest practice sessions are NOT stored in the database.
-        # We return a transient response for the frontend to use.
+    if is_guest(current_user):
+        # Guest practice sessions are not stored; the frontend gets a transient session.
         return {
             "id": f"guest-session-{uuid.uuid4()}",
             "title": data.title,
             "questions": [
-                {"id": str(uuid.uuid4()), "question_text": q.text, "part": q.part} 
+                {"id": str(uuid.uuid4()), "question_text": q.text, "part": q.part}
                 for q in data.questions
             ]
         }
@@ -46,14 +52,7 @@ async def create_practice_session(
         title=data.title
     )
     db.add(session)
-    
-    try:
-        db.flush() 
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Database error while creating session: {str(e)}")
 
-    # 2. Add Questions
     saved_questions = []
     for q_in in data.questions:
         q = CustomQuestion(
@@ -65,54 +64,51 @@ async def create_practice_session(
         )
         db.add(q)
         saved_questions.append(q)
-    
+
     try:
         db.commit()
-        print(f"DEBUG: Session and {len(saved_questions)} questions committed successfully")
-    except Exception as e:
-        print(f"DEBUG: Failed to commit questions: {e}")
+    except Exception:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Database error while saving questions: {str(e)}")
-    
+        logger.error("Failed to save practice session", exc_info=True)
+        raise HTTPException(status_code=500, detail="Could not save the practice session. Please try again.")
+
     db.refresh(session)
-    
     return {
         "id": session.id,
         "title": session.title,
         "questions": [
-            {"id": q.id, "question_text": q.question_text, "part": q.part} 
+            {"id": q.id, "question_text": q.question_text, "part": q.part}
             for q in saved_questions
         ]
     }
+
 
 @router.get("/sessions")
 async def get_user_sessions(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    user_id = current_user.get("id") if isinstance(current_user, dict) else current_user.id
+    user_id = principal_id(current_user)
     sessions = db.query(PracticeSession).filter(
         PracticeSession.user_id == user_id
     ).order_by(PracticeSession.started_at.desc()).all()
-    
+
     result = []
     for s in sessions:
-        # Count questions and answers
         q_count = db.query(CustomQuestion).filter(CustomQuestion.session_id == s.id).count()
         answers = db.query(PracticeAnswer).join(CustomQuestion).filter(CustomQuestion.session_id == s.id).all()
-        a_count = len(answers)
-        avg_band = sum(a.overall_band for a in answers) / a_count if a_count > 0 else 0
-        
+        bands = [float(a.overall_band) for a in answers if a.overall_band is not None]
         result.append({
             "id": s.id,
             "title": s.title,
             "started_at": s.started_at,
             "question_count": q_count,
-            "answer_count": a_count,
-            "avg_band": avg_band
+            "answer_count": len(answers),
+            "avg_band": sum(bands) / len(bands) if bands else 0,
         })
-    
+
     return result
+
 
 @router.get("/sessions/{session_id}/questions")
 async def get_session_questions(
@@ -120,29 +116,36 @@ async def get_session_questions(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    user_id = current_user.get("id") if isinstance(current_user, dict) else current_user.id
+    user_id = principal_id(current_user)
     questions = db.query(CustomQuestion).filter(
         CustomQuestion.session_id == session_id,
         CustomQuestion.user_id == user_id
     ).all()
-    
-    # Also fetch answers for these questions
+
     result = []
     for q in questions:
         answer = db.query(PracticeAnswer).filter(
             PracticeAnswer.custom_question_id == q.id
         ).first()
-        
+
+        feedback = None
+        if answer and answer.llm_result:
+            try:
+                feedback = json.loads(answer.llm_result)
+            except (ValueError, TypeError):
+                logger.warning(f"Stored feedback for answer {answer.id} is not valid JSON")
+
         result.append({
             "id": q.id,
             "question_text": q.question_text,
             "part": q.part,
             "status": "answered" if answer else "pending",
-            "feedback": json.loads(answer.llm_result) if answer and answer.llm_result else None,
+            "feedback": feedback,
             "overall_band": answer.overall_band if answer else None
         })
-        
+
     return result
+
 
 @router.delete("/sessions/{session_id}")
 async def delete_session(
@@ -150,25 +153,23 @@ async def delete_session(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    user_id = current_user.get("id") if isinstance(current_user, dict) else current_user.id
+    user_id = principal_id(current_user)
     session = db.query(PracticeSession).filter(
         PracticeSession.id == session_id,
         PracticeSession.user_id == user_id
     ).first()
-    
+
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-        
+
     db.delete(session)
     db.commit()
     return {"message": "Session deleted"}
+
 
 @router.get("/topics", response_model=List[TopicWithQuestions])
 async def get_curated_topics(
     db: Session = Depends(get_db)
 ):
     """Get all curated topics with their questions for the suggestion panel."""
-    topics = db.query(Topic).order_by(Topic.order_index).all()
-    # questions are loaded via relationship automatically if configured, 
-    # but let's ensure they are there.
-    return topics
+    return db.query(Topic).order_by(Topic.order_index).all()

@@ -2,10 +2,10 @@
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 import logging
+import threading
 import warnings
 from app.core.config import settings
 from app.routes import main_router
@@ -21,33 +21,43 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+def _preload_local_whisper() -> None:
+    try:
+        from app.services.local_whisper_service import preload_model
+        preload_model()
+        logger.info("✅ Local Whisper model ready")
+    except Exception as e:
+        logger.error(f"❌ Local Whisper model failed to load: {e}", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage app startup and shutdown."""
-    
-    # Log ngay lập tức để Railway biết app đang chạy
+
     logger.info(f"🚀 {settings.APP_NAME} v{settings.APP_VERSION} starting...")
     logger.info(f"🌐 Environment: {'Debug' if settings.DEBUG else 'Production'}")
     logger.info(f"🔒 CORS Allowed Origins: {settings.CORS_ORIGINS}")
-    
+
     # Run database migrations
     try:
         from migrate_db import migrate
         migrate()
         logger.info("✅ Database migration check complete")
     except Exception as e:
-        logger.error(f"❌ Database migration failed: {e}")
+        logger.error(f"❌ Database migration failed: {e}", exc_info=True)
+
+    if settings.TRANSCRIPTION_PROVIDER.strip().lower() == "local":
+        # Load in the background so startup is not blocked by the first-run weight download.
+        # Requests wait on the same loader lock, so none can start on a half-loaded model.
+        threading.Thread(target=_preload_local_whisper, name="whisper-preload", daemon=True).start()
 
     logger.info("✅ App ready — database will connect on first request")
-    
+
     yield
-    
-    # Shutdown
+
     logger.info("Shutting down services...")
 
 
-
-# Create FastAPI app
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
@@ -57,7 +67,6 @@ app = FastAPI(
 
 # ============ MIDDLEWARE SETUP ============
 
-# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -67,25 +76,14 @@ app.add_middleware(
     expose_headers=["X-Total-Count"],
 )
 
-# Trusted host middleware (optional security)
-app.add_middleware(
-    TrustedHostMiddleware,
-    allowed_hosts=["*"],
-)
-
 
 # ============ ERROR HANDLERS ============
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    """Handle uncaught exceptions."""
-    
-    logger.error(f"Unhandled exception: {str(exc)}", exc_info=True)
-    
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error", "error": str(exc)},
-    )
+    """Log uncaught exceptions; never send internal error text to the client."""
+    logger.error(f"Unhandled exception on {request.url.path}: {exc}", exc_info=True)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
 # ============ ROUTES ============
@@ -96,7 +94,6 @@ app.include_router(main_router)
 @app.get("/health", tags=["health"])
 async def health_check():
     """Health check endpoint."""
-    
     return {
         "status": "healthy",
         "service": settings.APP_NAME,
@@ -107,7 +104,6 @@ async def health_check():
 @app.get("/", tags=["root"])
 async def root():
     """Root endpoint with API documentation."""
-    
     return {
         "message": f"Welcome to {settings.APP_NAME}",
         "docs": "/docs",
@@ -117,7 +113,7 @@ async def root():
 
 if __name__ == "__main__":
     import uvicorn
-    
+
     uvicorn.run(
         "main:app",
         host=settings.HOST,

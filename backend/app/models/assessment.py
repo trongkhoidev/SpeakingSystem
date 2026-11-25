@@ -50,7 +50,7 @@ class BandScores(BaseModel):
     fluency_coherence: float = Field(..., alias="FC")
     lexical_resource: float = Field(..., alias="LR")
     grammatical_accuracy: float = Field(..., alias="GRA")
-    pronunciation: float = Field(..., alias="PRON")
+    pronunciation: Optional[float] = Field(None, alias="PRON")  # None when no evidence
 
     class Config:
         populate_by_name = True

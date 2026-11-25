@@ -1,10 +1,15 @@
 """IELTS scoring service implementing official scoring formulas."""
 
 import logging
-from typing import Tuple
+from typing import Optional, Tuple
 from app.models.assessment import BandScores
 
 logger = logging.getLogger(__name__)
+
+
+# Defined pronunciation formula (Jira LEXI-39):
+#   Score_Pron = 0.6 × Accuracy + 0.2 × Fluency + 0.2 × Prosody   (all inputs 0-100)
+PRON_WEIGHTS = (0.6, 0.2, 0.2)
 
 
 class ScoringService:
@@ -31,38 +36,37 @@ class ScoringService:
     }
     
     @staticmethod
+    def pronunciation_raw_score(
+        accuracy_score: Optional[float],
+        fluency_score: Optional[float],
+        prosody_score: Optional[float],
+    ) -> Optional[float]:
+        """
+        Weighted 0-100 pronunciation score: 0.6 × Accuracy + 0.2 × Fluency + 0.2 × Prosody.
+
+        Returns None when any input is missing. Missing evidence is not a zero.
+        """
+        if accuracy_score is None or fluency_score is None or prosody_score is None:
+            return None
+        w_acc, w_flu, w_pros = PRON_WEIGHTS
+        return w_acc * accuracy_score + w_flu * fluency_score + w_pros * prosody_score
+
+    @staticmethod
     def calculate_pronunciation_band(
-        accuracy_score: float,
-        fluency_score: float,
-        prosody_score: float
-    ) -> float:
+        accuracy_score: Optional[float],
+        fluency_score: Optional[float],
+        prosody_score: Optional[float],
+    ) -> Optional[float]:
         """
-        Calculate pronunciation band using weighted formula.
-        
-        Formula: Score_Pron = 0.6 × S_Acc + 0.2 × S_Flu + 0.2 × S_Pros
-        
-        All input scores should be 0-100 scale.
-        Output is 0-9 band scale.
-        
-        Args:
-            accuracy_score: Accuracy percentage (0-100)
-            fluency_score: Fluency percentage (0-100)
-            prosody_score: Prosody percentage (0-100)
-        
-        Returns:
-            Pronunciation band score (0-9)
+        Pronunciation band (0-9) from the defined formula.
+
+        Returns None when the transcription gave no evidence for one of the inputs.
         """
-        
-        # Apply weighted formula
-        weighted_score = (
-            0.6 * accuracy_score +
-            0.2 * fluency_score +
-            0.2 * prosody_score
-        )
-        
-        # Convert 0-100 to 0-9 band
-        return ScoringService._convert_to_band(weighted_score)
-    
+        raw = ScoringService.pronunciation_raw_score(accuracy_score, fluency_score, prosody_score)
+        if raw is None:
+            return None
+        return ScoringService._convert_to_band(raw)
+
     @staticmethod
     def calculate_fluency_coherence(
         prosody_score: float,
@@ -98,34 +102,20 @@ class ScoringService:
     @staticmethod
     def calculate_overall_band(band_scores: BandScores) -> float:
         """
-        Calculate overall IELTS band from 4 criteria.
-        
-        According to IELTS guidelines, overall band is averaged from:
-        - Fluency & Coherence
-        - Lexical Resource
-        - Grammatical Accuracy
-        - Pronunciation
-        
-        Then rounded using IELTS rules (0.5 rounds to 1, 6.5 rounds to 7).
-        
-        Args:
-            band_scores: BandScores object with all 4 criteria
-        
-        Returns:
-            Overall band (0-9)
+        Overall IELTS band: average of FC, LR, GRA and PRON, then IELTS rounding.
+
+        A criterion with no evidence (pronunciation None) is left out of the average,
+        not counted as 0.
         """
-        
-        # Access attributes correctly from BandScores model
-        average = (
-            band_scores.fluency_coherence +
-            band_scores.lexical_resource +
-            band_scores.grammatical_accuracy +
-            band_scores.pronunciation
-        ) / 4
-        
-        # IELTS rounding rules
-        return ScoringService._round_ielts(average)
-    
+        scores = [
+            band_scores.fluency_coherence,
+            band_scores.lexical_resource,
+            band_scores.grammatical_accuracy,
+        ]
+        if band_scores.pronunciation is not None:
+            scores.append(band_scores.pronunciation)
+        return ScoringService._round_ielts(sum(scores) / len(scores))
+
     @staticmethod
     def _convert_to_band(percentage_score: float) -> float:
         """
@@ -186,7 +176,7 @@ class ScoringService:
         
         feedback_parts = []
         
-        if band_scores.pronunciation < 5.0:
+        if band_scores.pronunciation is not None and band_scores.pronunciation < 5.0:
             feedback_parts.append(
                 f"Pronunciation needs improvement ({band_scores.pronunciation}/9). "
                 "Focus on vowel sounds and word stress."

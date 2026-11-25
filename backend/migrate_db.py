@@ -1,79 +1,56 @@
+"""Idempotent schema patches, applied at startup.
 
-from app.core.database import engine
+Each patch runs only when its column is missing, so re-running is safe. A failing
+patch raises and is logged by the caller instead of being silently skipped.
+"""
+
+import logging
+
 from sqlalchemy import text
 
+from app.core.database import engine
+
+logger = logging.getLogger(__name__)
+
+# (table, column, column definition). Names are constants, never user input.
+COLUMN_PATCHES = [
+    ("user_token_wallets", "expires_at", "NVARCHAR(50) NULL"),
+    ("billing_plans", "price_3m", "INT NULL"),
+    ("billing_plans", "price_6m", "INT NULL"),
+    ("billing_plans", "price_12m", "INT NULL"),
+    ("subscription_requests", "duration_months", "INT DEFAULT 1"),
+    ("users", "day_streak", "INT DEFAULT 0"),
+    ("users", "last_practice_date", "DATE NULL"),
+    ("users", "estimated_band", "DECIMAL(3, 1) DEFAULT 0.0"),
+    ("users", "streak_calendar", "NVARCHAR(MAX) NULL"),
+    ("billing_plans", "bank_account_info", "NVARCHAR(MAX) NULL"),
+    ("test_sessions", "exam_set_id", "NVARCHAR(36) NULL"),
+    ("test_sessions", "overall_feedback", "NVARCHAR(MAX) NULL"),
+    ("test_sessions", "guest_id", "NVARCHAR(100) NULL"),
+]
+
+
+def _column_exists(conn, table: str, column: str) -> bool:
+    row = conn.execute(
+        text(
+            "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS "
+            "WHERE TABLE_NAME = :table AND COLUMN_NAME = :column"
+        ),
+        {"table": table, "column": column},
+    ).first()
+    return row is not None
+
+
 def migrate():
-    with engine.connect() as conn:
-        print("Migrating database...")
-        
-        # 1. Update user_token_wallets
-        try:
-            conn.execute(text("ALTER TABLE user_token_wallets ADD expires_at NVARCHAR(50) NULL"))
-            print("Added expires_at to user_token_wallets")
-        except Exception: pass
+    with engine.begin() as conn:
+        for table, column, definition in COLUMN_PATCHES:
+            if _column_exists(conn, table, column):
+                continue
+            conn.execute(text(f"ALTER TABLE {table} ADD {column} {definition}"))
+            logger.info(f"Added {column} to {table}")
+    logger.info("Migration complete.")
 
-        # 2. Update billing_plans (Tiered Prices)
-        try:
-            conn.execute(text("ALTER TABLE billing_plans ADD price_3m INT NULL"))
-            print("Added price_3m to billing_plans")
-        except Exception: pass
-            
-        try:
-            conn.execute(text("ALTER TABLE billing_plans ADD price_6m INT NULL"))
-            print("Added price_6m to billing_plans")
-        except Exception: pass
-            
-        try:
-            conn.execute(text("ALTER TABLE billing_plans ADD price_12m INT NULL"))
-            print("Added price_12m to billing_plans")
-        except Exception: pass
-
-        # 3. Update subscription_requests
-        try:
-            conn.execute(text("ALTER TABLE subscription_requests ADD duration_months INT DEFAULT 1"))
-            print("Added duration_months to subscription_requests")
-        except Exception: pass
-
-        # 4. Update users (Missing tracking columns)
-        try:
-            conn.execute(text("ALTER TABLE users ADD day_streak INT DEFAULT 0"))
-            print("Added day_streak to users")
-        except Exception: pass
-
-        try:
-            conn.execute(text("ALTER TABLE users ADD last_practice_date DATE NULL"))
-            print("Added last_practice_date to users")
-        except Exception: pass
-
-        try:
-            conn.execute(text("ALTER TABLE users ADD estimated_band DECIMAL(3, 1) DEFAULT 0.0"))
-            print("Added estimated_band to users")
-        except Exception: pass
-
-        try:
-            conn.execute(text("ALTER TABLE users ADD streak_calendar NVARCHAR(MAX) NULL"))
-            print("Added streak_calendar to users")
-        except Exception: pass
-
-        # 5. Update billing_plans (Bank Info)
-        try:
-            conn.execute(text("ALTER TABLE billing_plans ADD bank_account_info NVARCHAR(MAX) NULL"))
-            print("Added bank_account_info to billing_plans")
-        except Exception: pass
-
-        # 6. Update test_sessions
-        try:
-            conn.execute(text("ALTER TABLE test_sessions ADD exam_set_id NVARCHAR(36) NULL"))
-            print("Added exam_set_id to test_sessions")
-        except Exception: pass
-        
-        try:
-            conn.execute(text("ALTER TABLE test_sessions ADD overall_feedback NVARCHAR(MAX) NULL"))
-            print("Added overall_feedback to test_sessions")
-        except Exception: pass
-
-        conn.commit()
-        print("Migration complete.")
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     migrate()

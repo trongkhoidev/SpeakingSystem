@@ -1,27 +1,39 @@
 """Speech processing routes."""
 
-import asyncio
-import json
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
-from sqlalchemy.orm import Session
-from typing import Optional
 import logging
-from pydantic import BaseModel
+from typing import Optional
 
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
 from app.core.database import get_db
-from app.routes.auth_routes import get_current_user
-from app.models.sqlalchemy_models import User, PracticeSession
 from app.models.assessment import IELTSAssessmentResult
+from app.models.sqlalchemy_models import PracticeSession, User
+from app.routes.auth_routes import get_current_user
 from app.services.assessment_service import AssessmentService
-from app.services.trial_service import TrialService
+from app.services.llm_service import LLMService
 from app.services.token_service import TokenService
-import uuid
+from app.services.trial_service import TrialService
+from app.utils.guards import is_guest, principal_id, read_audio_upload, require_registered_user
 
 router = APIRouter(prefix="/speech", tags=["speech"])
 logger = logging.getLogger(__name__)
 
-# Initialize services
 assessment_service = AssessmentService()
+llm_service = LLMService()
+
+EXPLAINABLE_CRITERIA = {"fluency_coherence", "lexical_resource", "grammatical_accuracy", "pronunciation"}
+
+
+def _discard_practice_session(db: Session, session_id: Optional[str]) -> None:
+    """Remove the placeholder session created for a recording that failed to assess."""
+    if session_id is None:
+        return
+    db.rollback()
+    db.query(PracticeSession).filter(PracticeSession.id == session_id).delete(synchronize_session=False)
+    db.commit()
 
 
 @router.post("/assess", response_model=IELTSAssessmentResult)
@@ -36,79 +48,67 @@ async def assess_speech(
 ):
     """
     Main assessment endpoint.
-    Process speech through the full AI pipeline:
-      Whisper transcript → Gatekeeper → acoustic diagnostics → LLM → Scoring
-    
-    Fields:
-      - audio_file: WAV/WebM audio file
-      - question_id: UUID of the question (nullable for custom)
-      - question_text: Text of the question
-      - mode: "practice" | "test"
-      - custom_question_id: UUID of custom question (nullable)
+    Whisper transcript → Gatekeeper → acoustic diagnostics → LLM → Scoring.
+
+    Tokens (or guest trial points) are charged only after the assessment succeeds.
     """
-    
-    try:
-        raw_audio = await audio_file.read()
-        if not raw_audio:
-            raise HTTPException(status_code=400, detail="Empty audio file")
+    audio = await read_audio_upload(audio_file)
+    owner = principal_id(current_user)
+    guest = is_guest(current_user)
 
-        # Enforce trial limits for guests
-        user_role = "user"
-        user_id = ""
-        
-        if isinstance(current_user, dict):
-            user_id = current_user.get("fingerprint", "")
-            user_role = current_user.get("role", "user")
-        else:
-            user_id = current_user.id
-            user_role = getattr(current_user, "role", "user")
-
-        if user_role == "guest" and not TrialService.can_practice(db, user_id):
+    if guest:
+        trial_key = current_user["fingerprint"]
+        if not TrialService.can_practice(db, trial_key):
             raise HTTPException(
                 status_code=403,
                 detail="Guest trial quota reached. Please sign in with Google to continue."
             )
-        if user_role != "guest":
-            wallet = TokenService.get_or_create_wallet(db, current_user)
-            plan = TokenService.get_effective_plan(db, wallet.plan_code)
-            TokenService.consume_tokens(db, current_user, int(plan["practice_cost"]))
+        cost = 0
+    else:
+        wallet = TokenService.get_or_create_wallet(db, current_user)
+        cost = int(TokenService.get_effective_plan(db, wallet.plan_code)["practice_cost"])
+        TokenService.require_balance(db, current_user, cost)
 
-        # Create a PracticeSession only for registered users
-        session_id = None
-        if user_role != "guest":
-            practice_session = PracticeSession(user_id=user_id)
-            db.add(practice_session)
-            db.commit()
-            db.refresh(practice_session)
-            session_id = str(practice_session.id)
+    session_id = None
+    if not guest:
+        practice_session = PracticeSession(user_id=owner)
+        db.add(practice_session)
+        db.commit()
+        db.refresh(practice_session)
+        session_id = str(practice_session.id)
 
+    try:
         result = await assessment_service.run_assessment_pipeline(
-            audio_data=raw_audio,
+            audio_data=audio,
             audio_filename=audio_file.filename or "audio.webm",
             question_text=question_text,
-            user_id=user_id,
+            user_id=owner,
             question_id=question_id,
             session_id=session_id,
             custom_question_id=custom_question_id,
-            db=db if user_role != "guest" else None
+            db=None if guest else db,
         )
-        if user_role == "guest":
-            TrialService.increment_practice(db, user_id)
-        return result
-
     except HTTPException:
+        _discard_practice_session(db, session_id)
         raise
-    except Exception as e:
-        logger.error(f"Speech processing failed: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        _discard_practice_session(db, session_id)
+        logger.error("Speech assessment failed", exc_info=True)
+        raise HTTPException(status_code=500, detail="Could not assess this recording. Please try again.")
+
+    if guest:
+        TrialService.increment_practice(db, trial_key)
+    else:
+        TokenService.consume_tokens(db, current_user, cost)
+    return result
 
 
 class ExplainMoreRequest(BaseModel):
     """Request model for the Explain More endpoint."""
-    answer_id: str
-    criterion: str  # "fluency_coherence" | "lexical_resource" | "grammatical_accuracy" | "pronunciation"
-    original_reasoning: str
-    transcript: str
+    answer_id: str = Field(max_length=64)
+    criterion: str = Field(max_length=40)  # one of EXPLAINABLE_CRITERIA
+    original_reasoning: str = Field(max_length=4000)
+    transcript: str = Field(max_length=8000)
 
 
 @router.post("/explain-more")
@@ -118,23 +118,27 @@ async def explain_more(
     db: Session = Depends(get_db)
 ):
     """
-    Deeper AI analysis for one criterion.
-    Sends the original reasoning + transcript to Gemini for a more detailed explanation.
-    Returns Vietnamese explanation with examples and suggestions.
+    Deeper AI analysis for one criterion. Paid per call (settings.EXPLAIN_MORE_COST),
+    and only for registered users, so it cannot be used as free LLM access.
     """
-    from app.services.llm_service import LLMService
-    
+    require_registered_user(current_user)
+    if request.criterion not in EXPLAINABLE_CRITERIA:
+        raise HTTPException(status_code=400, detail="Unknown criterion")
+
+    cost = settings.EXPLAIN_MORE_COST
+    TokenService.require_balance(db, current_user, cost)
     try:
-        llm_service = LLMService()
         result = await llm_service.explain_more(
             criterion=request.criterion,
             original_reasoning=request.original_reasoning,
-            transcript=request.transcript
+            transcript=request.transcript,
         )
-        return result
-    except Exception as e:
-        logger.error(f"Explain more failed: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.error("Explain more failed", exc_info=True)
+        raise HTTPException(status_code=500, detail="Could not generate the explanation. Please try again.")
+
+    TokenService.consume_tokens(db, current_user, cost)
+    return result
 
 
 @router.get("/trial-status")
@@ -142,6 +146,7 @@ async def get_trial_status(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Check remaining trial uses for the current user/guest."""
-    user_id = current_user.get("fingerprint") if isinstance(current_user, dict) else current_user.id
-    return TrialService.get_status(db, user_id)
+    """Check remaining trial uses for a guest."""
+    if not is_guest(current_user):
+        raise HTTPException(status_code=400, detail="Trial status is only available for guest users.")
+    return TrialService.get_status(db, current_user["fingerprint"])

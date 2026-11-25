@@ -155,6 +155,7 @@ class TestSession(Base):
     
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String(255), ForeignKey("users.id"), nullable=True)  # Nullable for guests
+    guest_id = Column(String(100), nullable=True)  # owner key for guest sessions (user_id stays NULL)
     exam_set_id = Column(String(36), ForeignKey("exam_sets.id"), nullable=True)
     examiner_voice = Column(MSSQL_NVARCHAR(100), nullable=True)
     question_count = Column(Integer, nullable=True)

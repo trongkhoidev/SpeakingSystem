@@ -1,22 +1,17 @@
 """Billing, plans, and token usage routes."""
 
-from typing import Any
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models.sqlalchemy_models import User, SubscriptionRequest
+from app.models.sqlalchemy_models import SubscriptionRequest, User
 from app.routes.auth_routes import get_current_user
 from app.services.token_service import PLAN_DEFS, TokenService
+from app.utils.guards import require_registered_user
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
-
-def _require_real_user(current_user: Any) -> User:
-    if isinstance(current_user, dict):
-        raise HTTPException(status_code=403, detail="Guest cannot access billing. Please sign in with Google.")
-    return current_user
+ALLOWED_DURATIONS = {1, 3, 6, 12}
 
 
 @router.get("/plans")
@@ -45,7 +40,7 @@ def get_usage(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    user = _require_real_user(current_user)
+    user = require_registered_user(current_user)
     TokenService.ensure_user_plan_initialized(db, user)
     TokenService.maybe_reset_monthly_quota(db, user)
     user._token_wallet = TokenService.get_or_create_wallet(db, user)
@@ -58,7 +53,7 @@ def claim_daily_tokens(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    user = _require_real_user(current_user)
+    user = require_registered_user(current_user)
     TokenService.ensure_user_plan_initialized(db, user)
     added = TokenService.claim_daily_trial_tokens(db, user)
     user._token_wallet = TokenService.get_or_create_wallet(db, user)
@@ -75,7 +70,7 @@ def reward_follow(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    user = _require_real_user(current_user)
+    user = require_registered_user(current_user)
     TokenService.ensure_user_plan_initialized(db, user)
     added = TokenService.reward_social_follow(db, user, platform)
     user._token_wallet = TokenService.get_or_create_wallet(db, user)
@@ -96,13 +91,26 @@ def request_subscribe_plan(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    user = _require_real_user(current_user)
+    user = require_registered_user(current_user)
     if plan_code not in PLAN_DEFS:
         raise HTTPException(status_code=404, detail="Plan not found")
+    if duration_months not in ALLOWED_DURATIONS:
+        raise HTTPException(status_code=400, detail="duration_months must be one of 1, 3, 6, 12")
 
     plan = TokenService.get_effective_plan(db, plan_code)
-    
-    # Calculate amount based on duration and custom prices
+    if plan_code == "free" or int(plan["price_vnd"]) <= 0:
+        raise HTTPException(status_code=400, detail="This plan cannot be purchased")
+
+    pending = db.query(SubscriptionRequest).filter(
+        SubscriptionRequest.user_id == user.id,
+        SubscriptionRequest.status == "pending",
+    ).first()
+    if pending:
+        raise HTTPException(
+            status_code=409,
+            detail="You already have a pending payment request. Wait for it to be reviewed."
+        )
+
     if duration_months == 12:
         amount = plan.get("price_12m") or (plan["price_vnd"] * 12)
     elif duration_months == 6:
@@ -110,7 +118,7 @@ def request_subscribe_plan(
     elif duration_months == 3:
         amount = plan.get("price_3m") or (plan["price_vnd"] * 3)
     else:
-        amount = plan["price_vnd"] * duration_months
+        amount = plan["price_vnd"]
 
     req = SubscriptionRequest(
         user_id=user.id,

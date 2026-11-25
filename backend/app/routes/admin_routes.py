@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.routes.auth_routes import get_current_user
 from app.models.sqlalchemy_models import (
     User, PracticeSession, TestSession, UserFeedback, PracticeAnswer,
-    SubscriptionRequest
+    SubscriptionRequest, UserTokenWallet, TokenAllocation
 )
 from app.models.schemas import User as UserSchema, UserFeedback as UserFeedbackSchema, UserFeedbackCreate
 from app.services.token_service import TokenService, PLAN_DEFS
@@ -268,7 +268,7 @@ def approve_subscription_request(
     db: Session = Depends(get_db),
     admin_user: Any = Depends(get_current_user)
 ):
-    """Approve transfer and activate user's plan."""
+    """Approve transfer and activate user's plan. The claim and the credit share one transaction."""
     check_admin(admin_user)
     req = db.query(SubscriptionRequest).filter(SubscriptionRequest.id == request_id).first()
     if not req:
@@ -281,54 +281,60 @@ def approve_subscription_request(
         raise HTTPException(status_code=404, detail="User not found")
 
     plan = TokenService.get_effective_plan(db, req.plan_code)
-    wallet = TokenService.get_or_create_wallet(db, user)
-    
-    old_balance = int(wallet.token_balance or 0)
-    
-    # Define tier weights to compare plans
+    wallet = TokenService.get_or_create_wallet(db, user)  # commits internally, so it runs before the claim
+
+    # Tier weights decide between a renewal/upgrade and a top-up of a cheaper plan.
     TIER_WEIGHTS = {"free": 0, "basic": 1, "plus": 2}
     current_tier = TIER_WEIGHTS.get(wallet.plan_code, 0)
     new_tier = TIER_WEIGHTS.get(req.plan_code, 0)
-    
     tokens_to_add = int(plan["monthly_tokens"])
-    
+
+    # Relative update, so a concurrent spend or grant is never overwritten.
+    wallet_updates = {
+        UserTokenWallet.token_balance: func.coalesce(UserTokenWallet.token_balance, 0) + tokens_to_add,
+    }
     if new_tier >= current_tier:
-        # Upgrade or Renew: Update plan details and extend expiration
-        wallet.plan_code = req.plan_code
-        wallet.monthly_token_limit = int(plan["monthly_tokens"])
-        
-        # Reset monthly usage counter so they start fresh with their new plan
-        wallet.monthly_token_used = 0
-        wallet.last_token_reset_at = TokenService._month_key(TokenService._now())
-        
-        # Set expiration date
+        now = TokenService._now()
         duration = req.duration_months or 1
         current_expiry = TokenService._parse_dt(wallet.expires_at)
-        base_date = current_expiry if (current_expiry and current_expiry > TokenService._now()) else TokenService._now()
-        new_expiry = base_date + timedelta(days=30 * duration)
-        wallet.expires_at = new_expiry.isoformat()
-        
-        logger.info(f"Subscription UPGRADE/RENEWAL: User {user.email} | Old Plan: {wallet.plan_code} | New Plan: {req.plan_code} | Added: {tokens_to_add}")
+        base_date = current_expiry if (current_expiry and current_expiry > now) else now
+        wallet_updates.update({
+            UserTokenWallet.plan_code: req.plan_code,
+            UserTokenWallet.monthly_token_limit: tokens_to_add,
+            UserTokenWallet.monthly_token_used: 0,
+            UserTokenWallet.last_token_reset_at: TokenService._month_key(now),
+            UserTokenWallet.expires_at: (base_date + timedelta(days=30 * duration)).isoformat(),
+        })
+        logger.info(f"Subscription UPGRADE/RENEWAL: user {user.id} | plan {req.plan_code} | added {tokens_to_add}")
     else:
-        # Downgrade / Top-up: They ran out of tokens and bought a cheaper plan.
-        # Keep the higher tier active (plan_code and consumption rates remain the same).
-        # We only add the tokens, and we DO NOT extend the expiration date of the higher tier.
-        logger.info(f"Subscription TOP-UP (Downgrade): User {user.email} | Retaining Plan: {wallet.plan_code} | Bought: {req.plan_code} | Added: {tokens_to_add}")
-
-    # ADD tokens immediately in both cases
-    wallet.token_balance = old_balance + tokens_to_add
+        # Top-up of a cheaper plan: add tokens, keep the higher plan and its expiry.
+        logger.info(f"Subscription TOP-UP: user {user.id} | keeps {wallet.plan_code} | added {tokens_to_add}")
 
     reviewer_id = admin_user.get("id") if isinstance(admin_user, dict) else admin_user.id
-    req.status = "approved"
-    req.reviewed_by = reviewer_id
-    req.reviewed_at = datetime.utcnow().isoformat()
+    claimed = (
+        db.query(SubscriptionRequest)
+        .filter(SubscriptionRequest.id == request_id, SubscriptionRequest.status == "pending")
+        .update({
+            SubscriptionRequest.status: "approved",
+            SubscriptionRequest.reviewed_by: reviewer_id,
+            SubscriptionRequest.reviewed_at: datetime.utcnow().isoformat(),
+        }, synchronize_session=False)
+    )
+    if not claimed:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Request already reviewed")
+
+    db.query(UserTokenWallet).filter(UserTokenWallet.id == wallet.id).update(
+        wallet_updates, synchronize_session=False
+    )
     db.commit()
-    
+    db.refresh(wallet)
+
     return {
-        "message": "Request approved", 
-        "request_id": req.id, 
-        "status": req.status,
-        "new_balance": wallet.token_balance
+        "message": "Request approved",
+        "request_id": request_id,
+        "status": "approved",
+        "new_balance": int(wallet.token_balance or 0),
     }
 
 
@@ -343,15 +349,21 @@ def reject_subscription_request(
     req = db.query(SubscriptionRequest).filter(SubscriptionRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
-    if req.status != "pending":
-        raise HTTPException(status_code=400, detail="Request already reviewed")
 
     reviewer_id = admin_user.get("id") if isinstance(admin_user, dict) else admin_user.id
-    req.status = "rejected"
-    req.reviewed_by = reviewer_id
-    req.reviewed_at = datetime.utcnow().isoformat()
+    claimed = (
+        db.query(SubscriptionRequest)
+        .filter(SubscriptionRequest.id == request_id, SubscriptionRequest.status == "pending")
+        .update({
+            SubscriptionRequest.status: "rejected",
+            SubscriptionRequest.reviewed_by: reviewer_id,
+            SubscriptionRequest.reviewed_at: datetime.utcnow().isoformat(),
+        }, synchronize_session=False)
+    )
     db.commit()
-    return {"message": "Request rejected", "request_id": req.id, "status": req.status}
+    if not claimed:
+        raise HTTPException(status_code=400, detail="Request already reviewed")
+    return {"message": "Request rejected", "request_id": request_id, "status": "rejected"}
 
 
 @router.get("/billing/plans")
@@ -511,39 +523,40 @@ def allocate_tokens(
 ):
     """Admin manually grants tokens to a user."""
     check_admin(admin_user)
-    
+
     target_email = payload.get("email")
-    amount = payload.get("amount")
-    reason = payload.get("reason", "Manual allocation")
-    
-    if not target_email or not amount or amount <= 0:
+    reason = payload.get("reason") or "Manual allocation"
+    try:
+        amount = int(payload.get("amount"))
+    except (TypeError, ValueError):
+        amount = 0
+    if not target_email or amount <= 0:
         raise HTTPException(status_code=400, detail="Email and positive amount required")
-    
-    # Find user
+
     user = db.query(User).filter(User.email == target_email).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    
-    # Update wallet
-    wallet = TokenService.get_or_create_wallet(db, user)
-    wallet.token_balance = (wallet.token_balance or 0) + amount
-    
-    # Create audit record
-    from app.models.sqlalchemy_models import TokenAllocation
+
+    TokenService.get_or_create_wallet(db, user)  # make sure the wallet row exists (commits)
     admin_id = admin_user.get("id") if isinstance(admin_user, dict) else admin_user.id
-    allocation = TokenAllocation(
+    # Balance change and audit row commit together.
+    db.query(UserTokenWallet).filter(UserTokenWallet.user_id == user.id).update(
+        {UserTokenWallet.token_balance: func.coalesce(UserTokenWallet.token_balance, 0) + amount},
+        synchronize_session=False,
+    )
+    db.add(TokenAllocation(
         admin_id=admin_id,
         user_id=user.id,
         amount=amount,
         reason=reason,
-        created_at=datetime.utcnow().isoformat()
-    )
-    db.add(allocation)
+        created_at=datetime.utcnow().isoformat(),
+    ))
     db.commit()
-    
+
+    wallet = TokenService.get_or_create_wallet(db, user)
     return {
         "message": f"Allocated {amount} tokens to {target_email}",
-        "new_balance": wallet.token_balance
+        "new_balance": int(wallet.token_balance or 0),
     }
 
 

@@ -6,7 +6,7 @@ import json
 import uuid
 from fastapi import HTTPException
 from app.models.assessment import IELTSAssessmentResult, BandScores
-from app.services.whisper_service import WhisperService
+from app.services.transcription import create_transcriber
 from app.services.acoustic_service import AcousticService
 from app.services.llm_service import LLMService
 from app.services.scoring_service import ScoringService
@@ -26,7 +26,7 @@ MAX_AUDIO_DURATION_SECONDS = 600.0  # 10 minutes
 
 class AssessmentService:
     def __init__(self):
-        self.whisper_service = WhisperService()
+        self.whisper_service = create_transcriber()
         self.llm_service = LLMService()
         self.scoring_service = ScoringService()
         self.gatekeeper_service = GatekeeperService()
@@ -144,7 +144,8 @@ class AssessmentService:
             logger.error(f"Error parsing scores from LLM: {str(e)}. Raw feedback: {feedback_json}")
             fc_score, lr_score, gra_score = 4.0, 4.0, 4.0
 
-        pron_band = max(1.0, min(9.0, pron_band))
+        if pron_band is not None:  # None = no timing/confidence evidence; never invent a band
+            pron_band = max(1.0, min(9.0, pron_band))
         
         band_scores = BandScores(
             FC=fc_score,
@@ -165,7 +166,8 @@ class AssessmentService:
             # Generate a unique name for the audio file
             audio_name = f"{user_id}/{uuid.uuid4()}.wav"
             uploaded_name = self.blob_service.upload_audio(processed_audio, audio_name)
-            audio_url = uploaded_name
+            # The DB keeps the blob name; the response carries a playable signed URL.
+            audio_url = self.blob_service.get_signed_url(uploaded_name) if uploaded_name else None
             
             is_custom = custom_question_id is not None
             
@@ -247,7 +249,10 @@ class AssessmentService:
         colored_tokens = []
         for wd in word_details:
             score = wd.accuracy_score
-            color = "green" if score >= 80 else "amber" if score >= 60 else "red"
+            if score is None:  # no evidence for this word: do not colour it as an error
+                color = "neutral"
+            else:
+                color = "green" if score >= 80 else "amber" if score >= 60 else "red"
             colored_tokens.append({
                 "word": wd.word,
                 "color": color,
