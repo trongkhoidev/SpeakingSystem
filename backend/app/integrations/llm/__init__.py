@@ -3,6 +3,7 @@ import json
 from typing import Protocol
 
 from app.infra.config import settings
+from app.infra.assessment_metrics import current_metrics, record_llm_usage
 from app.integrations.clients import gemini_client, openai_client
 from app.resilience import ProviderError, external_call
 
@@ -29,6 +30,8 @@ class OpenAIProvider:
             response_format={"type": "json_object"},
             temperature=0.3,
         )
+        if response.usage:
+            record_llm_usage(self.name, self.model, response.usage.prompt_tokens, response.usage.completion_tokens)
         return response.choices[0].message.content or ""
 
 
@@ -52,6 +55,9 @@ class GeminiProvider:
             model=self.model, contents=prompt,
             config={"temperature": 0.2, "response_mime_type": "application/json"},
         )
+        if response.usage_metadata:
+            usage = response.usage_metadata
+            record_llm_usage("gemini", self.model, usage.prompt_token_count, usage.candidates_token_count)
         return response.text or ""
 
 
@@ -82,7 +88,9 @@ async def generate_json(prompt: str, schema=None) -> dict:
                     if not isinstance(value, dict):
                         raise ValueError("Expected JSON object")
                     if schema:
-                        schema.model_validate(value)
+                        value = schema.model_validate(value).model_dump(exclude_unset=True)
+                    if metrics := current_metrics.get():
+                        metrics.measures.update(llm_provider=name, llm_model=provider.model)
                     return value
                 except ValueError:
                     if attempt:

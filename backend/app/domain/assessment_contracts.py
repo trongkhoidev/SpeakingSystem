@@ -1,7 +1,7 @@
 """IELTS Assessment and scoring models."""
 
-from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from pydantic import BaseModel, Field, PrivateAttr
+from typing import Optional, List, Dict, Any, Literal
 from datetime import datetime
 from uuid import UUID
 
@@ -56,6 +56,21 @@ class BandScores(BaseModel):
         populate_by_name = True
 
 
+class TranscriptPhoneme(BaseModel):
+    phoneme: str
+    accuracy_score: float
+    error_type: str | None = None
+
+
+class TranscriptWord(BaseModel):
+    word: str
+    color: Literal["neutral", "green", "amber", "red"]
+    accuracy_score: float | None
+    phonemes: list[TranscriptPhoneme] = Field(default_factory=list)
+    error_type: str | None = None
+    note: str | None = None
+
+
 class IELTSAssessmentResult(BaseModel):
     """Complete IELTS assessment result for an answer."""
 
@@ -85,10 +100,16 @@ class IELTSAssessmentResult(BaseModel):
     upgrader: Optional[Dict[str, Any]] = None
 
     # UI Helpers
-    color_coded_transcript: List[Dict[str, Any]]  # [{word, color, phonetic_error?}]
+    color_coded_transcript: list[TranscriptWord]
 
     # Storage
     audio_url: Optional[str] = None
+    audio_status: Literal["stored", "pending", "failed"] | None = None
+    speech_evidence: dict[str, Any] | None = None
+    request_id: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    _audio: tuple[str, bytes | None] | None = PrivateAttr(default=None)
 
 
 class AssessmentSummary(BaseModel):

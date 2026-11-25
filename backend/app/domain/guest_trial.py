@@ -27,9 +27,12 @@ class TrialService:
         return max(0, TOTAL_TRIAL_POINTS - TrialService._used_points(trial))
 
     @staticmethod
-    def get_or_create_trial(db: Session, guest_id: str, user_agent: str = None, ip: str = None) -> GuestTrial:
+    def get_or_create_trial(db: Session, guest_id: str, user_agent: str = None, ip: str = None, *, commit=True, lock=False) -> GuestTrial:
         """Fetch or initialize a guest trial record based on device fingerprint."""
-        trial = select_rows(db, GuestTrial).filter(GuestTrial.guest_id == guest_id).first()
+        query = select_rows(db, GuestTrial).filter_by(guest_id=guest_id)
+        if lock:
+            query = query.with_hint(GuestTrial, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql").populate_existing()
+        trial = query.first()
         if not trial:
             now = datetime.utcnow().isoformat()
             trial = GuestTrial(
@@ -40,42 +43,42 @@ class TrialService:
                 last_active=now,
             )
             db.add(trial)
-            db.commit()
-            db.refresh(trial)
+            db.flush()
         else:
             # Update last known IP/UA if provided
             if user_agent: trial.user_agent = user_agent
             if ip: trial.last_ip = ip
+        if commit:
             db.commit()
         return trial
 
     @staticmethod
-    def can_practice(db: Session, guest_id: str) -> bool:
+    def can_practice(db: Session, guest_id: str, *, commit=True) -> bool:
         """Check if guest can perform more practices."""
-        trial = TrialService.get_or_create_trial(db, guest_id)
+        trial = TrialService.get_or_create_trial(db, guest_id, commit=commit, lock=not commit)
         return TrialService._remaining_points(trial) >= PRACTICE_COST
 
     @staticmethod
-    def can_test(db: Session, guest_id: str) -> bool:
+    def can_test(db: Session, guest_id: str, *, commit=True) -> bool:
         """Check if guest can perform more mock tests."""
-        trial = TrialService.get_or_create_trial(db, guest_id)
+        trial = TrialService.get_or_create_trial(db, guest_id, commit=commit, lock=not commit)
         return TrialService._remaining_points(trial) >= TEST_COST
 
     @staticmethod
-    def increment_practice(db: Session, guest_id: str):
-        """Increment practice count for guest."""
-        trial = TrialService.get_or_create_trial(db, guest_id)
+    def increment_practice(db: Session, guest_id: str, *, commit=True):
+        trial = TrialService.get_or_create_trial(db, guest_id, commit=False, lock=True)
         trial.practice_count += 1
         trial.last_active = datetime.now().isoformat()
-        db.commit()
+        if commit:
+            db.commit()
 
     @staticmethod
-    def increment_test(db: Session, guest_id: str):
-        """Increment test count for guest."""
-        trial = TrialService.get_or_create_trial(db, guest_id)
+    def increment_test(db: Session, guest_id: str, *, commit=True):
+        trial = TrialService.get_or_create_trial(db, guest_id, commit=False, lock=True)
         trial.test_count += 1
         trial.last_active = datetime.now().isoformat()
-        db.commit()
+        if commit:
+            db.commit()
 
     @staticmethod
     def get_status(db: Session, guest_id: str):

@@ -242,3 +242,13 @@ def get_topics(
 ):
     """Get all topics for question categorization."""
     return admin.get_topics(db, admin_user)
+
+
+@router.get("/assessments/cost")
+def get_daily_assessment_cost(db: DbSession = Depends(get_db), admin_user: Principal = Depends(require_admin)):
+    return admin.get_daily_assessment_cost(db)
+
+
+@router.get("/assessments/audit/{request_id}")
+def get_assessment_audit(request_id: str, db: DbSession = Depends(get_db), admin_user: Principal = Depends(require_admin)):
+    return admin.get_assessment_audit(request_id, db)

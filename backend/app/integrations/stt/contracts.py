@@ -60,3 +60,13 @@ class TranscriptionResponse(BaseModel):
 
 # Kept as a source-compatible alias for older imports.
 DeepgramTranscriptResponse = TranscriptionResponse
+
+
+from typing import Protocol
+
+
+class Transcriber(Protocol):
+    async def transcribe(
+        self, audio_data: bytes, audio_filename: str = "recording.wav",
+        language: str = "en", context: str | None = None,
+    ) -> TranscriptionResponse: ...

@@ -1,7 +1,7 @@
 """SQLAlchemy ORM models aligned with the approved design ERD."""
 
 from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, Date, DateTime, DECIMAL, Index, CheckConstraint, text, LargeBinary
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 from sqlalchemy.sql import func
 from datetime import datetime
 import uuid
@@ -123,7 +123,7 @@ class PracticeAnswer(Base):
     model = Column(String(100), nullable=True)
     speech_evidence = Column(NVARCHAR_MAX, nullable=True)
     audio_status = Column(String(12), nullable=True)
-    audio_pending_data = Column(LargeBinary, nullable=True)
+    audio_pending_data = deferred(Column(LargeBinary, nullable=True))
 
     
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -199,7 +199,7 @@ class TestAnswer(Base):
     model = Column(String(100), nullable=True)
     speech_evidence = Column(NVARCHAR_MAX, nullable=True)
     audio_status = Column(String(12), nullable=True)
-    audio_pending_data = Column(LargeBinary, nullable=True)
+    audio_pending_data = deferred(Column(LargeBinary, nullable=True))
 
     
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -420,6 +420,7 @@ class AssessmentSubmission(Base):
 
     key = Column(String(64), primary_key=True)
     principal = Column(String(255), nullable=False)
+    lease_id = Column(String(36), nullable=True)
     scope = Column(String(80), nullable=False)
     fingerprint = Column(String(64), nullable=False)
     result_json = Column(NVARCHAR_MAX, nullable=True)

@@ -598,3 +598,20 @@ def get_topics(db, admin_user):
     from app.infra.db.models import Topic
     topics = select_rows(db, Topic).order_by(Topic.part, Topic.name).all()
     return topics
+
+
+def get_daily_assessment_cost(db):
+    from app.infra.config import settings
+    from app.infra.db.repositories.assessments import daily_cost, utc_now
+
+    return {
+        "date": utc_now().date().isoformat(),
+        "cost_usd": float(daily_cost(db)),
+        "threshold_usd": settings.DAILY_COST_ALERT_USD,
+    }
+
+
+def get_assessment_audit(correlation, db):
+    from app.infra.db.repositories.assessments import audit_by_request
+
+    return {"assessments": audit_by_request(db, correlation)}

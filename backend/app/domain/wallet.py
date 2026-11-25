@@ -1,7 +1,8 @@
 """Token quota and plan service."""
 from app.infra.db.repositories import select_rows, get_row
+from app.infra.db.repositories.wallet import lock_user, find_wallet
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 from fastapi import HTTPException
 from sqlalchemy import func
@@ -99,14 +100,15 @@ class TokenService:
 
     @staticmethod
     def now() -> datetime:
-        return datetime.utcnow()
+        return datetime.now(timezone.utc).replace(tzinfo=None)
 
     @staticmethod
     def parse_datetime(value: str | None) -> datetime | None:
         if not value:
             return None
         try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
         except ValueError:
             return None
 
@@ -133,10 +135,8 @@ class TokenService:
     @staticmethod
     def lock_wallet(db: Session, user: User) -> UserTokenWallet:
         # A stable parent row also serializes creation of a missing wallet.
-        select_rows(db, User.id).with_hint(User, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql").filter(
-            User.id == user.id
-        ).one()
-        wallet = select_rows(db, UserTokenWallet).filter_by(user_id=user.id).populate_existing().first()
+        lock_user(db, user.id)
+        wallet = find_wallet(db, user.id, refresh=True)
         if wallet is None:
             allowance = int(TokenService.get_effective_plan(db, "free")["monthly_tokens"])
             wallet = UserTokenWallet(
@@ -151,7 +151,7 @@ class TokenService:
 
     @staticmethod
     def get_or_create_wallet(db: Session, user: User) -> UserTokenWallet:
-        wallet = select_rows(db, UserTokenWallet).filter_by(user_id=user.id).first()
+        wallet = find_wallet(db, user.id)
         if wallet is None:
             wallet = TokenService.lock_wallet(db, user)
             db.commit()
@@ -215,7 +215,7 @@ class TokenService:
         db.flush()
 
     @staticmethod
-    def _available(db, wallet):
+    def available(db, wallet):
         held = select_rows(db, func.sum(TokenReservation.amount)).filter(
             TokenReservation.user_id == wallet.user_id, TokenReservation.status == "open",
             TokenReservation.expires_at > TokenService.now(),
@@ -225,7 +225,7 @@ class TokenService:
     @staticmethod
     def check_can_consume(db: Session, user: User, required_tokens: int) -> TokenCheckResult:
         wallet = TokenService._prepare(db, user)
-        remaining = TokenService._available(db, wallet)
+        remaining = TokenService.available(db, wallet)
         allowed = remaining >= required_tokens
         return TokenCheckResult(allowed, remaining, required_tokens, None if allowed else "insufficient_tokens")
 
@@ -243,7 +243,7 @@ class TokenService:
             amount = int(plan[{"practice": "practice_cost", "test_start": "test_start_cost"}[ref_type]])
         if amount < 0:
             raise ValueError("Cannot reserve a negative amount")
-        available = TokenService._available(db, wallet)
+        available = TokenService.available(db, wallet)
         if available < amount:
             raise _insufficient_tokens(available, amount)
         hold = TokenReservation(
@@ -340,6 +340,7 @@ class TokenService:
             "plan_name": plan["name"],
             "price_vnd": plan["price_vnd"],
             "token_balance": int(wallet.token_balance or 0),
+            "available_token_balance": getattr(user, "_available_token_balance", int(wallet.token_balance or 0)),
             "monthly_token_used": int(wallet.monthly_token_used or 0),
             "monthly_token_limit": int(wallet.monthly_token_limit or plan["monthly_tokens"]),
             "lifetime_token_used": int(wallet.lifetime_token_used or 0),

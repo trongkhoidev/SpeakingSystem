@@ -1,20 +1,28 @@
 """Linguistic evaluation prompts and response contract."""
 
 from typing import Any, Dict
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from app.integrations.llm import generate_json
 
 
 class CriterionFeedback(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     score: float = Field(ge=0, le=9, allow_inf_nan=False)
-    reasoning: str
-    solution: str
+    reasoning: str = Field(min_length=1)
+    solution: str = Field(min_length=1)
 
 
 class LinguisticFeedback(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     FC: CriterionFeedback
     LR: CriterionFeedback
     GRA: CriterionFeedback
+    thought_process: str | None = None
+    content_errors: str | None = None
+    overall_advice: str | None = None
+    upgrader: dict | None = None
 
 
 class LLMService:

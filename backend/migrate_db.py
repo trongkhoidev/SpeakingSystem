@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 # (table, column, column definition). Names are constants, never user input.
 COLUMN_PATCHES = [
+    ("assessment_submissions", "lease_id", "VARCHAR(36) NULL"),
     ("user_token_wallets", "expires_at", "NVARCHAR(50) NULL"),
     ("billing_plans", "price_3m", "INT NULL"),
     ("billing_plans", "price_6m", "INT NULL"),
@@ -27,9 +28,9 @@ COLUMN_PATCHES = [
     ("users", "estimated_band", "DECIMAL(3, 1) DEFAULT 0.0"),
     ("users", "streak_calendar", "NVARCHAR(MAX) NULL"),
     ("billing_plans", "bank_account_info", "NVARCHAR(MAX) NULL"),
-    ("test_sessions", "exam_set_id", "NVARCHAR(36) NULL"),
+    ("test_sessions", "exam_set_id", "VARCHAR(36) NULL"),
     ("test_sessions", "overall_feedback", "NVARCHAR(MAX) NULL"),
-    ("test_sessions", "guest_id", "NVARCHAR(100) NULL"),
+    ("test_sessions", "guest_id", "VARCHAR(100) NULL"),
 ]
 
 

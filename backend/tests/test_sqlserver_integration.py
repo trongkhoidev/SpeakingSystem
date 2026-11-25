@@ -1,6 +1,5 @@
 """Isolated SQL Server tests. Always connect to the local Docker instance."""
 import os
-import subprocess
 import unittest
 import uuid
 from pathlib import Path
@@ -8,11 +7,14 @@ from pathlib import Path
 import pyodbc
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
 from app.infra.db import Base
-from app.infra.db.models import SubscriptionRequest, User, UserTokenWallet
+from app.infra.db.models import (
+    AdminAuditLog, PracticeAnswer, SubscriptionRequest, TokenTransaction, User, UserTokenWallet,
+)
+from sqlalchemy.exc import IntegrityError
+from check_schema import local_url, schema_differences
 from app.api.admin_routes import allocate_tokens, approve_subscription_request
 from app.domain.wallet import TokenService
 import migrate_db
@@ -22,17 +24,8 @@ import migrate_db
 class SQLServerIntegration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        password = os.getenv("LOCAL_SQLSERVER_PASSWORD") or subprocess.check_output(
-            ["docker", "exec", "english_learning_sqlserver", "printenv", "SA_PASSWORD"], text=True
-        ).strip()
-        if not password:
-            raise RuntimeError("The local SQL Server password is unavailable")
         cls.name = f"lexilearn_qa_{uuid.uuid4().hex}"
-        url = URL.create(
-            "mssql+pyodbc", username="sa", password=password,
-            host="127.0.0.1", port=1433, database="master",
-            query={"driver": "ODBC Driver 18 for SQL Server", "TrustServerCertificate": "yes"},
-        )
+        url = local_url("master")
         pyodbc.pooling = False
         master = create_engine(url, isolation_level="AUTOCOMMIT", hide_parameters=True)
         with master.connect() as conn:
@@ -47,6 +40,10 @@ class SQLServerIntegration(unittest.TestCase):
         cls.addClassCleanup(drop_test_database)
         Base.metadata.create_all(cls.engine)
         with cls.engine.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE dbo.test_sessions DROP COLUMN guest_id")
+            conn.exec_driver_sql("ALTER TABLE dbo.practice_answers DROP COLUMN request_id")
+            conn.exec_driver_sql("ALTER TABLE dbo.user_feedbacks DROP CONSTRAINT ck_user_feedbacks_rating")
+            conn.exec_driver_sql("INSERT INTO dbo.user_feedbacks (id, rating) VALUES ('legacy-invalid-rating', 9)")
             # Simulate an upgrade from databases that installed the old business triggers.
             conn.exec_driver_sql("""
                 CREATE TRIGGER dbo.trg_TokenAllocations_SyncWallet ON token_allocations AFTER INSERT AS
@@ -59,8 +56,8 @@ class SQLServerIntegration(unittest.TestCase):
                 FROM user_token_wallets w JOIN inserted i ON i.user_id = w.user_id
                 JOIN deleted d ON d.id = i.id WHERE d.status = 'pending' AND i.status = 'approved'
             """)
-        migrate_db.migrate(cls.engine)
-        migrate_db.migrate(cls.engine)
+        cls.legacy_violations = migrate_db.migrate(cls.engine)
+        cls.second_pass_violations = migrate_db.migrate(cls.engine)
 
     def test_grants_and_subscription_credit_once_and_preserve_plus(self):
         with Session(self.engine, autoflush=False) as db:
@@ -80,3 +77,30 @@ class SQLServerIntegration(unittest.TestCase):
             wallet = db.query(UserTokenWallet).filter_by(user_id=user.id).one()
             self.assertEqual(wallet.plan_code, "plus")
             self.assertEqual(wallet.expires_at, "2099-09-01T00:00:00")
+            self.assertEqual([row[0] for row in db.query(TokenTransaction.amount).filter_by(user_id=user.id).order_by(
+                TokenTransaction.created_at, TokenTransaction.amount
+            )], [200, 25, 1200])
+            self.assertEqual(db.query(AdminAuditLog).filter_by(admin_id=admin.id).count(), 2)
+
+
+    def test_metadata_matches_after_two_migrations(self):
+        self.assertEqual(schema_differences(self.engine), [])
+        self.assertEqual(self.legacy_violations, {"ck_user_feedbacks_rating": 1})
+        self.assertEqual(self.legacy_violations, self.second_pass_violations)
+        with self.engine.connect() as conn:
+            names = conn.execute(text("SELECT name FROM sys.triggers WHERE parent_class = 1")).scalars()
+            self.assertEqual(set(names), {
+                "trg_Wallets_PreventNegativeBalance", "trg_Users_PreventDeleteWithFinancialData",
+            })
+
+    def test_filtered_unique_index_and_check_are_enforced(self):
+        with Session(self.engine) as db:
+            db.add_all([PracticeAnswer(), PracticeAnswer(), PracticeAnswer(idempotency_key="unique-example")])
+            db.commit()
+            db.add(PracticeAnswer(idempotency_key="unique-example"))
+            with self.assertRaises(IntegrityError):
+                db.commit()
+            db.rollback()
+            db.add(PracticeAnswer(overall_band=10))
+            with self.assertRaises(IntegrityError):
+                db.commit()

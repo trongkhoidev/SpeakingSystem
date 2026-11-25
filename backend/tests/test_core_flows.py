@@ -28,6 +28,7 @@ from app.api import speech_routes, test_routes
 from app.integrations.stt.contracts import TranscriptionResponse
 from app.integrations.pronunciation import AcousticService
 from app.domain.assessment import AssessmentService
+from app.domain.feedback import color_words
 from app.integrations.audio import AudioPreprocessor
 from app.domain.scoring import ScoringService
 from app.domain.wallet import TokenService
@@ -477,11 +478,10 @@ class AcousticEvidenceTests(unittest.TestCase):
         self.assertFalse(ev.raw_response["evidence_available"])
 
     def test_word_colour_is_neutral_without_word_evidence(self):
-        service = AssessmentService()
         timed = AcousticService.assess(_timed_transcription(0.9), 4.0).words
-        self.assertEqual(service._generate_color_coded_transcript(timed)[0]["color"], "green")
+        self.assertEqual(color_words(timed)[0]["color"], "green")
         untimed = [SimpleNamespace(word="I", accuracy_score=None, error_type=None, phonemes=[])]
-        self.assertEqual(service._generate_color_coded_transcript(untimed)[0]["color"], "neutral")
+        self.assertEqual(color_words(untimed)[0]["color"], "neutral")
 
 
 class PronunciationPipelineTests(unittest.IsolatedAsyncioTestCase):
@@ -490,22 +490,21 @@ class PronunciationPipelineTests(unittest.IsolatedAsyncioTestCase):
     async def _run(self, transcription: TranscriptionResponse):
         service = AssessmentService()
         llm = {"FC": {"score": 6.0}, "LR": {"score": 6.0}, "GRA": {"score": 6.0}, "thought_process": "ok"}
-        with mock.patch.object(AudioPreprocessor, "get_audio_duration", mock.AsyncMock(return_value=4.0)), \
-                mock.patch.object(AudioPreprocessor, "process_to_wav", return_value=b"wav"), \
+        with mock.patch.object(AudioPreprocessor, "prepare", mock.AsyncMock(return_value=(b"wav", 4.0, "wav"))), \
                 mock.patch.object(service.whisper_service, "transcribe", mock.AsyncMock(return_value=transcription)), \
                 mock.patch.object(service.gatekeeper_service, "check_relevance", mock.AsyncMock(return_value=(True, 90))), \
                 mock.patch.object(service.llm_service, "analyze_comprehensive_stage2", mock.AsyncMock(return_value=llm)):
             return await service.run_assessment_pipeline(
                 audio_data=b"audio", audio_filename="clip.webm", question_text="Describe a park.",
-                user_id="user-1", question_id=QUESTION_ID, db=None,
+                user_id="user-1", question_id=QUESTION_ID,
             )
 
-    async def test_timed_answer_returns_a_pronunciation_band_and_includes_it_in_overall(self):
+    async def test_timed_answer_exposes_diagnostics_without_changing_official_band(self):
         result = await self._run(_timed_transcription(0.8))
-        # Accuracy 80, Fluency 100, Prosody 100 → raw 88 → band 8.5
-        self.assertEqual(result.band_scores.pronunciation, 8.5)
-        # (6 + 6 + 6 + 8.5) / 4 = 6.625 → 6.5
-        self.assertEqual(result.overall_band, 6.5)
+        self.assertIsNone(result.band_scores.pronunciation)
+        self.assertEqual(result.overall_band, 6.0)
+        self.assertEqual(result.speech_evidence["pronunciation_score"], 88.0)
+        self.assertTrue(result.speech_evidence["diagnostic_only"])
         self.assertEqual(result.azure_pronunciation["accuracy_score"], 80.0)
 
     async def test_text_only_answer_returns_no_pronunciation_band(self):

@@ -59,6 +59,8 @@ def get_current_user(
 
     # The database role is authoritative: a demoted admin loses access on the next request,
     # not when an old 24h token expires.
+    if user.status in {"suspended", "inactive", "banned"}:
+        raise HTTPException(403, "Account suspended")
     auth.attach_wallet_info(user)
     return user
 

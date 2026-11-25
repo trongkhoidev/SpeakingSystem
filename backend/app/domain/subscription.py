@@ -34,8 +34,8 @@ def list_plans(db):
 def get_usage(current_user, db):
     user = require_registered_user(current_user)
     TokenService.ensure_user_plan_initialized(db, user)
-    TokenService.maybe_reset_monthly_quota(db, user)
     user._token_wallet = TokenService.get_or_create_wallet(db, user)
+    user._available_token_balance = TokenService.available(db, user._token_wallet)
     user._effective_plan = TokenService.get_effective_plan(db, user._token_wallet.plan_code)
     return TokenService.get_user_usage(user)
 
@@ -44,6 +44,7 @@ def claim_daily_tokens(current_user, db):
     TokenService.ensure_user_plan_initialized(db, user)
     added = TokenService.claim_daily_trial_tokens(db, user)
     user._token_wallet = TokenService.get_or_create_wallet(db, user)
+    user._available_token_balance = TokenService.available(db, user._token_wallet)
     user._effective_plan = TokenService.get_effective_plan(db, user._token_wallet.plan_code)
     return {
         "added_tokens": added,
@@ -55,6 +56,7 @@ def reward_follow(platform, current_user, db):
     TokenService.ensure_user_plan_initialized(db, user)
     added = TokenService.reward_social_follow(db, user, platform)
     user._token_wallet = TokenService.get_or_create_wallet(db, user)
+    user._available_token_balance = TokenService.available(db, user._token_wallet)
     user._effective_plan = TokenService.get_effective_plan(db, user._token_wallet.plan_code)
     return {
         "added_tokens": added,

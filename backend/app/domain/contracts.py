@@ -94,6 +94,7 @@ class TestSessionBase(BaseModel):
 
 
 class TestSessionCreate(TestSessionBase):
+    parts_included: Optional[int] = Field(None, ge=1, le=3)
     exam_set_id: Optional[str] = None
 
 

@@ -7,11 +7,16 @@ not guessed.
 """
 
 from types import SimpleNamespace
+from typing import Protocol
 
-from app.domain.scoring import ScoringService
+from app.integrations.stt.contracts import TranscriptionResponse
 
 
-class AcousticService:
+class PronunciationEvaluator(Protocol):
+    def assess(self, transcription: TranscriptionResponse, fallback_duration: float): ...
+
+
+class DiagnosticEvaluator:
     @staticmethod
     def assess(transcription, fallback_duration: float):
         words = transcription.words or []
@@ -35,7 +40,7 @@ class AcousticService:
             accuracy = None
             timing = None
 
-        pronunciation = ScoringService.pronunciation_raw_score(accuracy, timing, timing)
+        pronunciation = 0.6 * accuracy + 0.4 * timing if evidence_available else None
 
         word_details = [SimpleNamespace(
             word=word["word"],
@@ -46,7 +51,7 @@ class AcousticService:
             ),
             error_type=None,
             phonemes=[],
-        ) for word in words]
+        ) for word in (words or [{"word": word} for word in transcription.transcript.split()])]
 
         raw = {
             "provider": transcription.provider,
@@ -69,7 +74,11 @@ class AcousticService:
             fluency_score=timing,
             prosody_score=timing,
             pronunciation_score=round(pronunciation, 2) if pronunciation is not None else None,
-            completeness_score=100.0,
+            completeness_score=None,
             words=word_details,
             raw_response=raw,
         )
+
+
+# Historical Python import name retained for callers of the diagnostic adapter.
+AcousticService = DiagnosticEvaluator

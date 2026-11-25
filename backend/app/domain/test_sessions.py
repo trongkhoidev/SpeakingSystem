@@ -13,34 +13,28 @@ from app.integrations.storage import BlobService
 from app.domain.mock_exam import TestService
 from app.domain.wallet import TokenService
 from app.domain.guest_trial import TrialService
-from app.domain.guards import is_guest, principal_id, read_audio_upload
+from app.domain.guards import is_guest
+from app.domain.ownership import require_owner
+from app.domain.submissions import submit_recording
+from app.infra.db.repositories.assessments import test_session
 
 assessment_service = AssessmentService()
 
 blob_service = BlobService()
 
-def _owns_session(session: TestSession, current_user) -> bool:
-    if is_guest(current_user):
-        return session.user_id is None and session.guest_id == current_user["id"]
-    return session.user_id == current_user.id
+def _load_owned_session(db, session_id, current_user, *, lock=False):
+    return require_owner(test_session(db, session_id, lock=lock), current_user, detail="Test session not found")
 
-def _load_owned_session(db: Session, session_id: str, current_user) -> TestSession:
-    session = select_rows(db, TestSession).filter(TestSession.id == session_id).first()
-    # Missing and not-yours get the same 404, so session ids cannot be probed.
-    if not session or not _owns_session(session, current_user):
-        raise HTTPException(status_code=404, detail="Test session not found")
-    return session
 
 def start_test(config, current_user, db):
     """Start a new test session and return questions. Charged only once the session exists."""
     if is_guest(current_user):
         trial_key = current_user["fingerprint"]
-        if not TrialService.can_test(db, trial_key):
+        if not TrialService.can_test(db, trial_key, commit=False):
             raise HTTPException(
                 status_code=403,
                 detail="Guest trial quota reached. Please sign in with Google to continue."
             )
-        cost = None
     try:
         hold = None if is_guest(current_user) else TokenService.reserve(db, current_user, ref_type="test_start")
         session = TestService.create_session(
@@ -65,26 +59,16 @@ def start_test(config, current_user, db):
         "questions": questions
     }
 
-async def submit_test_answer(session_id, audio_file, question_id, question_text, part_number, current_user, db):
-    """Submit an answer for a test question and get assessment."""
-    session = _load_owned_session(db, session_id, current_user)
-    if session.completed_at:
-        raise HTTPException(status_code=400, detail="This test has already been completed.")
-
-    audio = await read_audio_upload(audio_file)
-    return await assessment_service.run_assessment_pipeline(
-        audio_data=audio,
-        audio_filename=audio_file.filename or "audio.webm",
-        question_text=question_text,
-        user_id=principal_id(current_user),
-        question_id=question_id,
-        session_id=session_id,
-        db=db
+async def submit_test_answer(session_id, audio_file, question_id, question_text, part_number, current_user, db, idempotency_key=None):
+    return await submit_recording(
+        assessment_service, db, current_user, audio_file, question_id, question_text, idempotency_key,
+        session_id=session_id, part=part_number,
     )
+
 
 def complete_test(session_id, current_user, db):
     """Mark a test session as complete and calculate scores."""
-    _load_owned_session(db, session_id, current_user)  # check ownership before any write
+    _load_owned_session(db, session_id, current_user, lock=True)
     session = TestService.complete_session(db, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Test session not found")

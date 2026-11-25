@@ -23,7 +23,7 @@ _loaded_model: Any = None
 
 
 def _load_model() -> Any:
-    """Load the model once per process. The first load downloads the weights to the HF cache."""
+    """Load the cached model once per process."""
     global _loaded_model
     with _model_lock:
         if _loaded_model is None:
@@ -33,13 +33,13 @@ def _load_model() -> Any:
             compute_type = settings.LOCAL_WHISPER_COMPUTE_TYPE
             logger.info(f"Loading local Whisper model {settings.LOCAL_WHISPER_MODEL} ({device}, {compute_type})")
             try:
-                _loaded_model = WhisperModel(settings.LOCAL_WHISPER_MODEL, device=device, compute_type=compute_type)
+                _loaded_model = WhisperModel(settings.LOCAL_WHISPER_MODEL, device=device, compute_type=compute_type, local_files_only=True)
             except Exception as error:
                 # MPS is only present on Apple Silicon. Elsewhere (e.g. a Linux container) use CPU int8.
                 if device == "cpu":
                     raise
                 logger.warning(f"Whisper device {device} unavailable ({error}); falling back to CPU int8")
-                _loaded_model = WhisperModel(settings.LOCAL_WHISPER_MODEL, device="cpu", compute_type="int8")
+                _loaded_model = WhisperModel(settings.LOCAL_WHISPER_MODEL, device="cpu", compute_type="int8", local_files_only=True)
         return _loaded_model
 
 
@@ -57,6 +57,9 @@ class LocalWhisperService:
         # One transcription at a time: concurrent calls would compete for the same CPU
         # and multiply memory use. This is a lock around the synchronous call below.
         self._run_lock = threading.Lock()
+
+    configured = True
+    provider = PROVIDER_NAME
 
     async def transcribe(
         self,

@@ -43,6 +43,7 @@ class TestService:
             question_count=config.question_count,
             follow_up_enabled=config.follow_up_enabled,
             parts_included=config.parts_included,
+            exam_set_id=config.exam_set_id,
         )
         db.add(session)
         db.flush()
@@ -172,9 +173,11 @@ class TestService:
                 # Playable links must be signed; a raw blob name cannot be opened by the browser.
                 "audio_url": (
                     blob_service.get_signed_url(answer.audio_blob_url)
-                    if blob_service and answer.audio_blob_url else None
+                    if blob_service and answer.audio_blob_url and answer.audio_status not in {"pending", "failed"} else None
                 ),
                 "word_details": _load_json(answer.word_details),
+                "speech_evidence": _load_json(answer.speech_evidence),
+                "audio_status": answer.audio_status,
                 "azure_pronunciation": {
                     "accuracy_score": _num(answer.accuracy_score),
                     "fluency_score": _num(answer.fluency_score),

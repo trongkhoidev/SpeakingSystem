@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 
 from app.infra.db.models import CustomQuestion, PracticeAnswer, PracticeSession, Topic
 from app.domain.guards import is_guest, principal_id
+from app.domain.ownership import require_owner
+from app.infra.db.repositories.assessments import practice_session
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +97,7 @@ def get_user_sessions(current_user, db):
 
 def get_session_questions(session_id, current_user, db):
     user_id = principal_id(current_user)
+    require_owner(practice_session(db, session_id), current_user, detail="Session not found")
     questions = select_rows(db, CustomQuestion).filter(
         CustomQuestion.session_id == session_id,
         CustomQuestion.user_id == user_id
@@ -104,7 +107,7 @@ def get_session_questions(session_id, current_user, db):
     for q in questions:
         answer = select_rows(db, PracticeAnswer).filter(
             PracticeAnswer.custom_question_id == q.id
-        ).first()
+        ).order_by(PracticeAnswer.created_at.desc(), PracticeAnswer.id.desc()).first()
 
         feedback = None
         if answer and answer.llm_result:
@@ -125,15 +128,7 @@ def get_session_questions(session_id, current_user, db):
     return result
 
 def delete_session(session_id, current_user, db):
-    user_id = principal_id(current_user)
-    session = select_rows(db, PracticeSession).filter(
-        PracticeSession.id == session_id,
-        PracticeSession.user_id == user_id
-    ).first()
-
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
+    session = require_owner(practice_session(db, session_id), current_user, detail="Session not found")
     db.delete(session)
     db.commit()
     return {"message": "Session deleted"}

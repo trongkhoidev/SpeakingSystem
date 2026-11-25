@@ -1,80 +1,71 @@
-from azure.storage.blob import BlobServiceClient, generate_blob_sas, BlobSasPermissions
-from datetime import datetime, timedelta
-from typing import Optional
+"""Private audio storage with bounded remote operations and read-only SAS."""
+import asyncio
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import logging
-import os
+
+from azure.storage.blob import BlobServiceClient, BlobSasPermissions, ContentSettings, generate_blob_sas
+
 from app.infra.config import settings
+from app.resilience import ProviderError, external_call
 
 logger = logging.getLogger(__name__)
 
+
+@lru_cache
+def _client(connection_string: str):
+    return BlobServiceClient.from_connection_string(
+        connection_string, retry_total=0, connection_timeout=settings.BLOB_TIMEOUT_SECONDS,
+        read_timeout=settings.BLOB_TIMEOUT_SECONDS,
+    )
+
+
 class BlobService:
-    def __init__(self):
-        self.connection_string = settings.AZURE_STORAGE_CONNECTION_STRING
-        self.container_name = settings.AUDIO_STORAGE_BUCKET
-        
-        if self.connection_string:
-            try:
-                self.blob_service_client = BlobServiceClient.from_connection_string(self.connection_string)
-                self.container_client = self.blob_service_client.get_container_client(self.container_name)
-                
-                # Ensure container exists
-                if not self.container_client.exists():
-                    self.container_client.create_container()
-            except Exception as e:
-                logger.error(f"Failed to initialize Azure Blob Client: {str(e)}")
-                self.blob_service_client = None
-        else:
-            logger.warning("AZURE_STORAGE_CONNECTION_STRING not set. Blob storage disabled.")
-            self.blob_service_client = None
+    @property
+    def configured(self) -> bool:
+        return bool(settings.AZURE_STORAGE_CONNECTION_STRING)
 
-    def upload_audio(self, audio_data: bytes, filename: str) -> Optional[str]:
-        """Uploads audio data and returns the internal blob name/identifier."""
-        if not self.blob_service_client:
+    def upload_audio(self, audio_data: bytes, filename: str) -> str:
+        client = _client(settings.AZURE_STORAGE_CONNECTION_STRING).get_blob_client(settings.AUDIO_STORAGE_BUCKET, filename)
+        client.upload_blob(audio_data, overwrite=True, content_settings=ContentSettings(content_type="audio/wav"))
+        return filename
+
+    async def store(self, audio: bytes, name: str) -> str | None:
+        if not self.configured:
             return None
-            
         try:
-            blob_client = self.blob_service_client.get_blob_client(
-                container=self.container_name, 
-                blob=filename
+            return await external_call.run(
+                "azure-blob", lambda: asyncio.to_thread(self.upload_audio, audio, name),
+                timeout=settings.BLOB_TIMEOUT_SECONDS, retries=0,
             )
-            blob_client.upload_blob(audio_data, overwrite=True)
-            return filename
-        except Exception as e:
-            logger.error(f"Failed to upload to Azure Blob: {str(e)}")
+        except ProviderError:
+            logger.warning("audio_upload_pending")
             return None
 
-    def get_signed_url(self, blob_name: str, expiry_minutes: int = 60) -> Optional[str]:
-        """Generates a SAS token for secured public access."""
-        if not self.blob_service_client or not blob_name:
+    def get_signed_url(self, blob_name: str) -> str | None:
+        if not self.configured or not blob_name:
             return None
-            
         try:
-            sas_token = generate_blob_sas(
-                account_name=self.blob_service_client.account_name,
-                container_name=self.container_name,
-                blob_name=blob_name,
-                account_key=self.blob_service_client.credential.account_key,
-                permission=BlobSasPermissions(read=True),
-                expiry=datetime.utcnow() + timedelta(minutes=expiry_minutes)
+            service = _client(settings.AZURE_STORAGE_CONNECTION_STRING)
+            container = settings.AUDIO_STORAGE_BUCKET
+            token = generate_blob_sas(
+                account_name=service.account_name, container_name=container, blob_name=blob_name,
+                account_key=service.credential.account_key, permission=BlobSasPermissions(read=True),
+                expiry=datetime.now(timezone.utc) + timedelta(minutes=10),
             )
-            
-            return f"https://{self.blob_service_client.account_name}.blob.core.windows.net/{self.container_name}/{blob_name}?{sas_token}"
-        except Exception as e:
-            logger.error(f"Failed to generate SAS token: {str(e)}")
+            return service.get_blob_client(container, blob_name).url + "?" + token
+        except Exception:
+            logger.warning("audio_signing_failed")
             return None
 
-    def delete_audio(self, blob_name: str) -> bool:
-        """Deletes a blob from storage."""
-        if not self.blob_service_client:
-            return False
-            
+    async def delete(self, name: str) -> None:
+        if not self.configured:
+            return
         try:
-            blob_client = self.blob_service_client.get_blob_client(
-                container=self.container_name, 
-                blob=blob_name
+            blob = _client(settings.AZURE_STORAGE_CONNECTION_STRING).get_blob_client(settings.AUDIO_STORAGE_BUCKET, name)
+            await external_call.run(
+                "azure-blob", lambda: asyncio.to_thread(blob.delete_blob),
+                timeout=settings.BLOB_TIMEOUT_SECONDS, retries=0,
             )
-            blob_client.delete_blob()
-            return True
-        except Exception as e:
-            logger.error(f"Failed to delete blob: {str(e)}")
-            return False
+        except (ProviderError, ValueError):
+            logger.warning("audio_cleanup_failed")

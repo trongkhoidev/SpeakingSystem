@@ -20,8 +20,7 @@ class AssessmentFailures(DBTestCase):
         transcript = TranscriptionResponse(transcript="I often go to the park.", confidence=0, duration=2, words=[], provider="fake", model="fake", raw_response={})
         with mock.patch.object(service.whisper_service, "transcribe", mock.AsyncMock(return_value=transcript)), \
              mock.patch.object(service.gatekeeper_service, "check_relevance", mock.AsyncMock(return_value=(True, 90))), \
-             mock.patch("app.domain.assessment.AudioPreprocessor.get_audio_duration", mock.AsyncMock(return_value=2)), \
-             mock.patch("app.domain.assessment.AudioPreprocessor.process_to_wav", return_value=b"wav"), \
+             mock.patch("app.domain.assessment.AudioPreprocessor.prepare", mock.AsyncMock(return_value=(b"wav", 2, "wav"))), \
              mock.patch.object(service.llm_service, "_generate_json", mock.AsyncMock(side_effect=HTTPException(502))):
             response = self.assess_request(_auth("provider-failure"))
         self.assertEqual(response.status_code, 502)

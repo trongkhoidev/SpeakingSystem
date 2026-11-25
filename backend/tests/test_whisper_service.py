@@ -44,7 +44,7 @@ class WhisperServiceTests(unittest.IsolatedAsyncioTestCase):
         }
         client = _FakeClient(payload)
         service = WhisperService(client=client)
-        service.model = "whisper-1"
+        service.model = "gpt-transcribe"
 
         result = await service.transcribe(
             b"wav-data",
@@ -58,9 +58,7 @@ class WhisperServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.words[-1]["word"], "Quang Tri")
         call = client.audio.transcriptions.kwargs
         self.assertEqual(call["model"], service.model)
-        self.assertEqual(call["language"], "en")
-        self.assertEqual(call["temperature"], 0.0)
-        self.assertEqual(call["response_format"], "verbose_json")
+        self.assertEqual(call["extra_body"], {"languages": ["en"]})
         self.assertEqual(call["file"][0], "unsafe.wav")
         self.assertIn("Preserve", call["prompt"])
         self.assertIn("Where is your hometown?", call["prompt"])

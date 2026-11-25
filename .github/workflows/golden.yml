@@ -1,0 +1,23 @@
+name: Offline golden transcript evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_zip:
+        description: Relative path to a checked-out ZIP with manifest.jsonl and captured transcripts
+        required: true
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check supplied corpus against Drivers
+        env:
+          DATASET_ARCHIVE: ${{ inputs.dataset_zip }}
+        run: |
+          unzip -q "$DATASET_ARCHIVE" -d "$RUNNER_TEMP/golden"
+          python scripts/eval_golden.py "$RUNNER_TEMP/golden" --baseline "$RUNNER_TEMP/golden/baseline.jsonl" --gate

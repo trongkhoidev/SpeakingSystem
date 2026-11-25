@@ -1,0 +1,2 @@
+{"audio":"golden_speech.wav","reference":"Um, I go to Da Nang yesterday. I, I saw the coastline.","hypothesis":"Um, I go to Da Nang yesterday. I, I saw the coastline.","entities":["Da Nang","coastline"],"scenarios":["QA-01.1","QA-01.2","QA-01.3"],"sentences":["Da Nang yesterday","saw the coastline"],"disfluencies":["um","I I"],"autocorrect":[{"spoken":"I go","corrected":"I went"}]}
+{"audio":"golden_silence.wav","reference":"","hypothesis":"","entities":[],"scenarios":["QA-01.3"]}

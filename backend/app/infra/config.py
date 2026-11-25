@@ -46,10 +46,19 @@ class Settings(BaseSettings):
     DEEPSEEK_API_KEY: Optional[str] = os.getenv("DEEPSEEK_API_KEY")
     GROQ_API_KEY: Optional[str] = os.getenv("GROQ_API_KEY")
     
-    # Speech-to-text. "local" runs the whisper-1 weights (large-v2) with faster-whisper on this
-    # machine: free, and it returns the word timing the pronunciation formula needs.
-    # "openai" calls the OpenAI transcription API instead.
-    TRANSCRIPTION_PROVIDER: str = "local"
+    TRANSCRIPTION_PROVIDER: str = "openai"
+    ASSESSMENT_CONCURRENCY: int = 25
+    ASSESSMENT_QUEUE_TIMEOUT_SECONDS: float = 5
+    ASSESSMENT_TIMEOUT_SECONDS: float = 120
+    FFPROBE_TIMEOUT_SECONDS: float = 2
+    FFMPEG_TIMEOUT_SECONDS: float = 5
+    BLOB_TIMEOUT_SECONDS: float = 4
+    RELEVANCE_SIMILARITY_THRESHOLD: float = 0.30
+    CHARGE_OFF_TOPIC: bool = False
+    STT_PRICE_USD_PER_MINUTE: float = 0.0045
+    LLM_PRICES_USD_PER_MTOKENS: dict[str, tuple[float, float]] = {}
+    DAILY_COST_ALERT_USD: float = 27
+    DB_RECOVERY_SECONDS: float = 25
     LOCAL_WHISPER_MODEL: str = "large-v2"
     # Apple GPU (MPS) is about 2x faster than CPU on Apple Silicon. Falls back to CPU int8 when unavailable.
     LOCAL_WHISPER_DEVICE: str = "mps"

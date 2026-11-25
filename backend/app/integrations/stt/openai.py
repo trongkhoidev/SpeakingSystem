@@ -13,6 +13,8 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from app.infra.config import settings
+from app.integrations.clients import openai_client
+from app.resilience import ProviderError, external_call
 from app.integrations.stt.contracts import TranscriptionResponse
 
 IELTS_PROMPT = (
@@ -58,13 +60,19 @@ def build_transcription_response(payload: dict, model: str, provider: str) -> Tr
 
 
 class WhisperService:
-    """Transcribe speech with the OpenAI API (gpt-transcribe, or whisper-1 when configured)."""
+    """Transcribe speech with the configured OpenAI speech-to-text model."""
 
     def __init__(self, client: AsyncOpenAI | None = None):
         self.api_key = settings.OPENAI_API_KEY
         self.model = settings.OPENAI_TRANSCRIPTION_MODEL
         self.timeout = settings.OPENAI_TRANSCRIPTION_TIMEOUT_SECONDS
         self._client = client
+
+    provider = "openai"
+
+    @property
+    def configured(self):
+        return self.model != "whisper-1" and bool(self.api_key or self._client)
 
     async def transcribe(
         self,
@@ -73,38 +81,25 @@ class WhisperService:
         language: str = "en",
         context: str | None = None,
     ) -> TranscriptionResponse:
-        if not self.api_key and self._client is None:
-            raise RuntimeError("OPENAI_API_KEY is not configured for transcription")
+        if not self.configured:
+            raise ProviderError(503, "Speech-to-text is not configured.", 1)
         if not audio_data:
             raise ValueError("Audio data is empty")
 
         filename = Path(audio_filename or "recording.wav").name
         content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
-        owns_client = self._client is None
-        client = self._client or AsyncOpenAI(api_key=self.api_key, timeout=self.timeout)
-        try:
-            request = dict(
-                model=self.model,
-                file=(filename, audio_data, content_type),
-                prompt=build_prompt(context),
-            )
-            if self.model == "whisper-1":
-                # Timestamp granularities are only supported by whisper-1.
-                request.update(
-                    language=language,
-                    response_format="verbose_json",
-                    timestamp_granularities=["segment", "word"],
-                    temperature=0.0,
-                )
-            else:
-                # gpt-transcribe replaces the singular language hint with an
-                # array supplied in the request body.
-                request["extra_body"] = {"languages": [language]}
-            response = await client.audio.transcriptions.create(**request)
-        finally:
-            if owns_client:
-                await client.close()
+        client = self._client or openai_client(self.api_key)
+        request = dict(
+            model=self.model,
+            file=(filename, audio_data, content_type),
+            prompt=build_prompt(context),
+        )
+        # gpt-transcribe takes language hints in the request body.
+        request["extra_body"] = {"languages": [language]}
+        response = await external_call.run(
+            "openai", lambda: client.audio.transcriptions.create(**request), timeout=self.timeout,
+        )
 
         payload = response.model_dump() if hasattr(response, "model_dump") else dict(response)
         return build_transcription_response(payload, model=self.model, provider="openai")

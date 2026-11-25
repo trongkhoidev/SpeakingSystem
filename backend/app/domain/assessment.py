@@ -1,85 +1,88 @@
-"""Assessment orchestration service — runs the full AI pipeline."""
-from app.infra.db.repositories import select_rows
+"""D1 assessment pipeline. Remote calls are delegated to integration ports."""
+import asyncio
 import logging
-import json
 import uuid
-from fastapi import HTTPException
-from app.domain.assessment_contracts import IELTSAssessmentResult, BandScores
-from app.integrations.stt import create_transcriber
-from app.integrations.pronunciation import AcousticService
-from app.domain.linguistic import LLMService
-from app.resilience import ProviderError
-from app.domain.scoring import ScoringService
-from app.domain.gatekeeper import GatekeeperService
-from app.integrations.audio import AudioPreprocessor
-from app.integrations.storage import BlobService
-from sqlalchemy.orm import Session
-from sqlalchemy import func
-from app.domain.dashboard import DashboardService
-from app.infra.db.models import PracticeSession
-from app.infra.db.models import PracticeAnswer, TestAnswer, TestSession
+from contextlib import suppress
+from functools import cached_property
 from uuid import UUID
+
+from fastapi import HTTPException
+
+from app.domain.assessment_contracts import BandScores, IELTSAssessmentResult
+from app.domain.feedback import color_words
+from app.domain.gatekeeper import GatekeeperService
+from app.domain.linguistic import LLMService
+from app.domain.scoring import ScoringService
+from app.infra.assessment_metrics import AssessmentMetrics, current_metrics, stt_cost
+from app.infra.config import settings
+from app.infra.observability import request_id
+from app.integrations.audio import AudioPreprocessor
+from app.integrations.pronunciation import DiagnosticEvaluator, PronunciationEvaluator
+from app.integrations.storage import BlobService
+from app.integrations.stt import create_transcriber
+from app.integrations.stt.contracts import Transcriber
+from app.resilience import ProviderError
 
 logger = logging.getLogger(__name__)
 
-# Audio validation constants (from requirements edge cases)
-MIN_AUDIO_DURATION_SECONDS = 1.0
-MAX_AUDIO_DURATION_SECONDS = 600.0  # 10 minutes
-
 
 class AssessmentService:
-    def __init__(self):
-        self.whisper_service = create_transcriber()
+    def __init__(self, transcriber: Transcriber | None = None, pronunciation: PronunciationEvaluator | None = None):
+        self._transcriber = transcriber
+        self.pronunciation = pronunciation or DiagnosticEvaluator()
         self.llm_service = LLMService()
         self.scoring_service = ScoringService()
         self.gatekeeper_service = GatekeeperService()
         self.blob_service = BlobService()
 
+    @cached_property
+    def whisper_service(self) -> Transcriber:
+        return self._transcriber or create_transcriber()
+
     async def run_assessment_pipeline(
-        self,
-        audio_data: bytes,
-        audio_filename: str,
-        question_text: str,
-        user_id: str,
-        question_id: str,
-        session_id: str | None = None,
-        custom_question_id: str | None = None,
-        db: Session | None = None
+        self, audio_data: bytes, audio_filename: str, question_text: str, user_id: str,
+        question_id: str, *, persist_audio: bool = False,
     ) -> IELTSAssessmentResult:
-        """Runs the full AI pipeline and optionally persists to DB."""
+        metrics = current_metrics.get() or AssessmentMetrics()
+        try:
+            question_uuid = UUID(question_id)
+        except ValueError:
+            raise HTTPException(400, "Invalid question id.") from None
 
-        # 0. Audio validation (M12)
-        duration = await AudioPreprocessor.get_audio_duration(audio_data)
-        if duration < MIN_AUDIO_DURATION_SECONDS:
-            raise HTTPException(status_code=400, detail="Recording too short. Please record at least 1 second.")
-        if duration > MAX_AUDIO_DURATION_SECONDS:
-            raise HTTPException(status_code=400, detail="Recording too long. Maximum is 10 minutes.")
+        with metrics.stage("transcode"):
+            processed, duration, format_name = await AudioPreprocessor.prepare(audio_data)
+        metrics.audio_seconds = duration
+        metrics.measures["audio_format"] = format_name
 
-        # 1. Preprocess audio to 16kHz WAV
-        processed_audio = AudioPreprocessor.process_to_wav(audio_data)
+        try:
+            transcriber = self.whisper_service
+        except ValueError:
+            raise ProviderError(503, "Speech-to-text is not configured.", 1) from None
+        provider = getattr(transcriber, "provider", None)
+        model = getattr(transcriber, "model", getattr(transcriber, "model_name", None))
+        metrics.provider = provider if isinstance(provider, str) else settings.TRANSCRIPTION_PROVIDER
+        metrics.model = model if isinstance(model, str) else None
+        try:
+            with metrics.stage("stt"):
+                async with asyncio.timeout(settings.OPENAI_TRANSCRIPTION_TIMEOUT_SECONDS):
+                    transcription = await transcriber.transcribe(processed, "recording.wav", "en", question_text)
+        except TimeoutError:
+            raise ProviderError(504, "Speech-to-text timed out. Please retry.", 1) from None
 
-        # 2. Transcription (needed by all subsequent stages)
-        transcription_result = await self.whisper_service.transcribe(
-            audio_data=processed_audio,
-            audio_filename="recording.wav",
-            language="en",
-            context=question_text,
-        )
-        transcript = transcription_result.transcript
+        metrics.provider = transcription.provider
+        metrics.model = transcription.model
+        metrics.cost_usd += stt_cost(duration, transcription.provider)
+        transcript = transcription.transcript
+        metrics.measures["transcript_length"] = len(transcript)
+        if len(transcript.strip()) < 5:
+            raise HTTPException(400, "No speech detected. Please try again with clearer audio.")
 
-        if not transcript or len(transcript.strip()) < 5:
-            raise HTTPException(status_code=400, detail="No speech detected. Please try again with clearer audio.")
-
-        # 3. Stage 0: Gatekeeper (Sequential to save cost)
-        is_relevant, relevance_score = await self.gatekeeper_service.check_relevance(
-            question_text, transcript
-        )
-
-        # If not relevant, we stop early to save costs (Azure + LLM Stage 2).
+        with metrics.stage("relevance"):
+            is_relevant, relevance_score = await self.gatekeeper_service.check_relevance(question_text, transcript)
+        metrics.measures.update(is_relevant=is_relevant, relevance_score=relevance_score)
         if not is_relevant:
-            # Return early with a mock/empty result for the expensive parts
             return IELTSAssessmentResult(
-                question_id=UUID(question_id),
+                question_id=question_uuid,
                 user_id=user_id,
                 student_transcript=transcript,
                 is_relevant=False,
@@ -107,171 +110,63 @@ class AssessmentService:
                     "vocabulary": [],
                     "improved_sample_answer": "N/A"
                 },
-                audio_url=None
+                audio_url=None,
+                request_id=request_id.get(), provider=metrics.provider, model=metrics.model
             )
 
-        # 4. Low-cost diagnostics from the normalized transcription response.
-        # This deliberately does not claim phoneme-level pronunciation accuracy.
-        speech_evidence = AcousticService.assess(transcription_result, duration)
-
-        # 5. Stage 2: LLM analysis (needs Azure brief for context)
-        acoustic_brief = {
-            "clarity_proxy": speech_evidence.accuracy_score,
-            "fluency_proxy": speech_evidence.fluency_score,
-            "prosody_proxy": speech_evidence.prosody_score,
-            "diagnostic_only": True,
-        }
-
-        logger.info("Starting LLM Stage 2 Analysis...")
-        feedback_json = await self.llm_service.analyze_comprehensive_stage2(
-            question_text, transcript, acoustic_brief
-        )
-        logger.info(f"LLM Stage 2 Analysis Complete. Keys returned: {list(feedback_json.keys())}")
-
-        # 5. Scoring
-        logger.info("Calculating final band scores...")
-        pron_band = self.scoring_service.calculate_pronunciation_band(
-            speech_evidence.accuracy_score,
-            speech_evidence.fluency_score,
-            speech_evidence.prosody_score,
-        )
-
+        with metrics.stage("pronunciation"):
+            diagnostic = self.pronunciation.assess(transcription, duration)
+        answer_id = uuid.uuid4()
+        name = f"{uuid.uuid4().hex}/{answer_id}.wav"
+        upload = asyncio.create_task(self.blob_service.store(processed, name)) if persist_audio else None
         try:
-            fc_score, lr_score, gra_score = (
-                float(feedback_json[criterion]["score"]) for criterion in ("FC", "LR", "GRA")
-            )
-            if not all(0 <= score <= 9 for score in (fc_score, lr_score, gra_score)):
+            with metrics.stage("llm"):
+                async with asyncio.timeout(settings.LLM_TIMEOUT_SECONDS):
+                    feedback = await self.llm_service.analyze_comprehensive_stage2(question_text, transcript)
+            score_values = [float(feedback[criterion]["score"]) for criterion in ("FC", "LR", "GRA")]
+            if not all(0 <= score <= 9 for score in score_values):
                 raise ValueError("Scores out of range")
-        except (KeyError, TypeError, ValueError):
-            raise ProviderError(502, "AI provider returned invalid scores.") from None
+        except BaseException as error:
+            if upload:
+                async def discard_upload():
+                    with suppress(Exception):
+                        await upload
+                        await self.blob_service.delete(name)
+                cleanup = asyncio.create_task(discard_upload())
+                cleanup.add_done_callback(lambda task: task.exception() if not task.cancelled() else None)
+            if isinstance(error, TimeoutError):
+                raise ProviderError(504, "Linguistic assessment timed out. Please retry.", 1) from None
+            if isinstance(error, (KeyError, TypeError, ValueError)):
+                raise ProviderError(502, "AI provider returned invalid feedback.") from None
+            raise
 
-        if pron_band is not None:  # None = no timing/confidence evidence; never invent a band
-            pron_band = max(1.0, min(9.0, pron_band))
-
-        band_scores = BandScores(
-            FC=fc_score,
-            LR=lr_score,
-            GRA=gra_score,
-            PRON=pron_band
+        scores = BandScores(FC=score_values[0], LR=score_values[1], GRA=score_values[2], PRON=None)
+        uploaded = None
+        if upload:
+            with metrics.stage("blob_wait"):
+                uploaded = await upload
+        evidence = {
+            "accuracy_score": diagnostic.accuracy_score,
+            "fluency_score": diagnostic.fluency_score,
+            "prosody_score": diagnostic.prosody_score,
+            "completeness_score": diagnostic.completeness_score,
+            "pronunciation_score": diagnostic.pronunciation_score,
+            "provider": transcription.provider,
+            "model": transcription.model,
+            "diagnostic_only": True,
+            "raw_data": diagnostic.raw_response,
+        }
+        result = IELTSAssessmentResult(
+            id=answer_id if persist_audio else None, question_id=question_uuid, user_id=user_id,
+            student_transcript=transcript, is_relevant=True, relevance_score=relevance_score,
+            azure_pronunciation=evidence, speech_evidence=evidence, feedback_json=feedback,
+            band_scores=scores, overall_band=self.scoring_service.calculate_overall_band(scores),
+            color_coded_transcript=color_words(diagnostic.words), thought_process=feedback.get("thought_process"),
+            content_errors=feedback.get("content_errors"), upgrader=feedback.get("upgrader"),
+            audio_status=("stored" if uploaded else "pending") if persist_audio else None,
+            audio_url=self.blob_service.get_signed_url(uploaded) if uploaded else None,
+            request_id=request_id.get(), provider=metrics.provider, model=metrics.model,
         )
-
-        overall_band = self.scoring_service.calculate_overall_band(band_scores)
-        logger.info(f"Final Overall Band: {overall_band}")
-
-        # 6. Color-coded transcript tokens
-        colored_tokens = self._generate_color_coded_transcript(speech_evidence.words)
-
-        # 7. Persistence and Audio Upload
-        audio_url = None
-        if db:
-            # Generate a unique name for the audio file
-            audio_name = f"{user_id}/{uuid.uuid4()}.wav"
-            uploaded_name = self.blob_service.upload_audio(processed_audio, audio_name)
-            # The DB keeps the blob name; the response carries a playable signed URL.
-            audio_url = self.blob_service.get_signed_url(uploaded_name) if uploaded_name else None
-
-            is_custom = custom_question_id is not None
-
-            # Check if this is a Test Session or Practice Session
-            is_test_session = select_rows(db, TestSession).filter(TestSession.id == session_id).first() is not None
-
-            if is_test_session:
-                answer = TestAnswer(
-                    test_session_id=session_id,
-                    question_id=question_id,
-                    student_transcript=transcript,
-                    audio_blob_url=uploaded_name,
-                    azure_result=json.dumps(speech_evidence.raw_response),
-                    llm_result=json.dumps(feedback_json),
-                    accuracy_score=speech_evidence.accuracy_score,
-                    fluency_score=speech_evidence.fluency_score,
-                    completeness_score=speech_evidence.completeness_score,
-                    prosody_score=speech_evidence.prosody_score,
-                    fc_band=band_scores.fluency_coherence,
-                    lr_band=band_scores.lexical_resource,
-                    gra_band=band_scores.grammatical_accuracy,
-                    pronunciation_band=band_scores.pronunciation,
-                    overall_band=overall_band,
-                    word_details=json.dumps(colored_tokens)
-                )
-            else:
-                answer = PracticeAnswer(
-                    session_id=session_id,
-                    question_id=None if is_custom else question_id,
-                    custom_question_id=custom_question_id,
-                    student_transcript=transcript,
-                    audio_blob_url=uploaded_name,
-                    duration_seconds=duration,
-                    azure_result=json.dumps(speech_evidence.raw_response),
-                    llm_result=json.dumps(feedback_json),
-                    accuracy_score=speech_evidence.accuracy_score,
-                    fluency_score=speech_evidence.fluency_score,
-                    completeness_score=speech_evidence.completeness_score,
-                    prosody_score=speech_evidence.prosody_score,
-                    fc_band=band_scores.fluency_coherence,
-                    lr_band=band_scores.lexical_resource,
-                    gra_band=band_scores.grammatical_accuracy,
-                    pronunciation_band=band_scores.pronunciation,
-                    overall_band=overall_band,
-                    word_details=json.dumps(colored_tokens)
-                )
-            db.add(answer)
-            db.flush()
-            if not is_test_session:
-                average = select_rows(db, func.avg(PracticeAnswer.overall_band)).join(PracticeSession).filter(
-                    PracticeSession.user_id == user_id,
-                ).scalar()
-                DashboardService.record_progress(db, user_id, self.scoring_service.round_ielts(float(average)))
-            db.commit()
-            db.refresh(answer)
-
-        return IELTSAssessmentResult(
-            question_id=UUID(question_id),
-            user_id=user_id,
-            student_transcript=transcript,
-            is_relevant=is_relevant,
-            relevance_score=relevance_score,
-            azure_pronunciation={
-                "accuracy_score": speech_evidence.accuracy_score,
-                "fluency_score": speech_evidence.fluency_score,
-                "prosody_score": speech_evidence.prosody_score,
-                "pronunciation_score": speech_evidence.pronunciation_score,
-                "completeness_score": speech_evidence.completeness_score,
-                "provider": "openai_transcription_diagnostic",
-                "diagnostic_only": True,
-                "raw_data": speech_evidence.raw_response,
-            },
-            feedback_json=feedback_json,
-            band_scores=band_scores,
-            overall_band=overall_band,
-            color_coded_transcript=colored_tokens,
-            thought_process=feedback_json.get("thought_process"),
-            content_errors=feedback_json.get("content_errors"),
-            upgrader=feedback_json.get("upgrader"),
-            audio_url=audio_url
-        )
-
-    def _generate_color_coded_transcript(self, word_details: list) -> list:
-        """Generate color-coded word tokens per design (Green ≥80 / Amber ≥60 / Red <60)."""
-        colored_tokens = []
-        for wd in word_details:
-            score = wd.accuracy_score
-            if score is None:  # no evidence for this word: do not colour it as an error
-                color = "neutral"
-            else:
-                color = "green" if score >= 80 else "amber" if score >= 60 else "red"
-            colored_tokens.append({
-                "word": wd.word,
-                "color": color,
-                "accuracy_score": score,
-                "error_type": wd.error_type,
-                "phonemes": [
-                    {
-                        "phoneme": ph.phoneme,
-                        "accuracy_score": ph.accuracy_score,
-                        "error_type": ph.errortype
-                    }
-                    for ph in wd.phonemes
-                ]
-            })
-        return colored_tokens
+        if persist_audio:
+            result._audio = (name, None if uploaded else processed)
+        return result

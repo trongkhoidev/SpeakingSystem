@@ -1,6 +1,6 @@
 """HTTP routes for test."""
 from typing import List
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile, Header
 from app.api.deps import DbSession, Principal, get_current_user, get_db
 from app.domain import test_sessions
 from app.domain.assessment_contracts import IELTSAssessmentResult
@@ -28,12 +28,13 @@ async def submit_test_answer(
     audio_file: UploadFile = File(...),
     question_id: str = Form(...),
     question_text: str = Form(...),
-    part_number: int = Form(1),
+    part_number: int = Form(1, ge=1, le=3),
     current_user: Principal = Depends(get_current_user),
     db: DbSession = Depends(get_db),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
 ):
     """Submit an answer for a test question and get assessment."""
-    return await test_sessions.submit_test_answer(session_id, audio_file, question_id, question_text, part_number, current_user, db)
+    return await test_sessions.submit_test_answer(session_id, audio_file, question_id, question_text, part_number, current_user, db, idempotency_key)
 
 
 @router.post('/{session_id}/complete', response_model=TestSessionSchema)

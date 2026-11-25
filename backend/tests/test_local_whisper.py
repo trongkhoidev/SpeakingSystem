@@ -101,13 +101,14 @@ class LocalWhisperUnitTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderSelectionTests(unittest.TestCase):
-    def test_local_is_the_default_provider(self):
-        self.assertEqual(settings.TRANSCRIPTION_PROVIDER, "local")
-        self.assertIsInstance(create_transcriber(), LocalWhisperService)
-
-    def test_openai_provider_can_be_selected(self):
+    def test_openai_is_the_default_provider(self):
+        self.assertEqual(type(settings).model_fields["TRANSCRIPTION_PROVIDER"].default, "openai")
         with mock.patch.object(settings, "TRANSCRIPTION_PROVIDER", "openai"):
             self.assertIsInstance(create_transcriber(), WhisperService)
+
+    def test_local_provider_can_be_selected(self):
+        with mock.patch.object(settings, "TRANSCRIPTION_PROVIDER", "local"):
+            self.assertIsInstance(create_transcriber(), LocalWhisperService)
 
     def test_unknown_provider_fails_loudly(self):
         with mock.patch.object(settings, "TRANSCRIPTION_PROVIDER", "azure"):
@@ -115,7 +116,8 @@ class ProviderSelectionTests(unittest.TestCase):
                 create_transcriber()
 
     def test_assessment_pipeline_uses_the_selected_provider(self):
-        self.assertIsInstance(AssessmentService().whisper_service, LocalWhisperService)
+        with mock.patch.object(settings, "TRANSCRIPTION_PROVIDER", "local"):
+            self.assertIsInstance(AssessmentService().whisper_service, LocalWhisperService)
 
 
 def _silent_wav(seconds: float = 2.0, rate: int = 16000) -> bytes:
@@ -136,26 +138,26 @@ class RealLocalWhisperTests(unittest.IsolatedAsyncioTestCase):
     """Runs the real model and the real audio preprocessing. Only the LLM and gatekeeper are stubbed."""
 
     async def _assess(self, audio_bytes: bytes):
-        service = AssessmentService()
+        service = AssessmentService(transcriber=LocalWhisperService())
         llm = {"FC": {"score": 6.0}, "LR": {"score": 6.0}, "GRA": {"score": 6.0}, "thought_process": "ok"}
         with mock.patch.object(service.gatekeeper_service, "check_relevance", mock.AsyncMock(return_value=(True, 90))), \
                 mock.patch.object(service.llm_service, "analyze_comprehensive_stage2", mock.AsyncMock(return_value=llm)):
             return await service.run_assessment_pipeline(
                 audio_data=audio_bytes, audio_filename="clip.wav", question_text="Describe a park.",
-                user_id="user-1", question_id=QUESTION_ID, db=None,
+                user_id="user-1", question_id=QUESTION_ID,
             )
 
-    async def test_real_answer_returns_pronunciation_band_from_real_timing(self):
+    async def test_real_answer_returns_diagnostics_from_real_timing(self):
         result = await self._assess(FIXTURE.read_bytes())
 
         transcript = result.student_transcript.lower()
         self.assertTrue("quang" in transcript or "beach" in transcript, transcript)
-        self.assertIsNotNone(result.band_scores.pronunciation)
-        self.assertTrue(1.0 <= result.band_scores.pronunciation <= 9.0)
+        self.assertIsNone(result.band_scores.pronunciation)
+        self.assertIsNotNone(result.speech_evidence["pronunciation_score"])
         self.assertTrue(1.0 <= result.overall_band <= 9.0)
         self.assertTrue(result.azure_pronunciation["raw_data"]["evidence_available"])
         self.assertTrue(result.color_coded_transcript)
-        self.assertTrue(all(token["color"] in {"green", "amber", "red"} for token in result.color_coded_transcript))
+        self.assertTrue(all(token.color in {"green", "amber", "red"} for token in result.color_coded_transcript))
 
     async def test_silence_is_not_assessed_as_speech(self):
         audio_bytes = _silent_wav()

@@ -1,5 +1,6 @@
 """Determine relevance using inexpensive embeddings before linguistic grading."""
 import math
+from app.infra.config import settings
 from app.integrations.embedding import Embedder, EmbeddingService
 from app.resilience import ProviderError
 
@@ -19,4 +20,4 @@ class GatekeeperService:
                 raise ValueError("Invalid embedding")
         except (TypeError, ValueError, ZeroDivisionError):
             raise ProviderError(503, "Relevance service is unavailable. Please retry.", 1) from None
-        return similarity >= 0.30, int(max(0, min(1, similarity)) * 100)
+        return similarity >= settings.RELEVANCE_SIMILARITY_THRESHOLD, int(max(0, min(1, similarity)) * 100)
