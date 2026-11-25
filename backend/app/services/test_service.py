@@ -1,7 +1,7 @@
 """Test session management service."""
 
 from sqlalchemy.orm import Session
-from app.models.sqlalchemy_models import TestSession, TestAnswer, Question, ExamSet, Topic
+from app.models.sqlalchemy_models import TestSession, TestAnswer, Question, ExamSet, Topic, User
 from app.models.schemas import TestSessionCreate
 import uuid
 import json
@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import List, Optional
 from sqlalchemy import func, text
 from app.services.scoring_service import ScoringService
+from app.services.dashboard_service import DashboardService
 import logging
 
 logger = logging.getLogger(__name__)
@@ -46,8 +47,7 @@ class TestService:
             parts_included=config.parts_included,
         )
         db.add(session)
-        db.commit()
-        db.refresh(session)
+        db.flush()
         return session
 
     @staticmethod
@@ -137,6 +137,8 @@ class TestService:
                 session.overall_band = ScoringService._round_ielts(average_band)
         
         session.completed_at = datetime.utcnow().isoformat()
+        if session.user_id and session.overall_band is not None:
+            DashboardService.record_progress(db, session.user_id, float(session.overall_band))
         db.commit()
         db.refresh(session)
         return session

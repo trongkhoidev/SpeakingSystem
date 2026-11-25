@@ -133,6 +133,8 @@ async def explain_more(
             original_reasoning=request.original_reasoning,
             transcript=request.transcript,
         )
+    except HTTPException:
+        raise
     except Exception:
         logger.error("Explain more failed", exc_info=True)
         raise HTTPException(status_code=500, detail="Could not generate the explanation. Please try again.")

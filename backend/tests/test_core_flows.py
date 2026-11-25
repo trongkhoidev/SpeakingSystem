@@ -47,7 +47,6 @@ def _override_get_db():
         db.close()
 
 
-app.dependency_overrides[get_db] = _override_get_db
 API = "/api/v1"
 QUESTION_ID = "3f1c1f2e-0000-4000-8000-000000000001"
 GUEST_FP = "fingerprint0001abcd"
@@ -85,6 +84,8 @@ class DBTestCase(unittest.TestCase):
         self.addCleanup(secret.stop)
         Base.metadata.drop_all(engine)
         Base.metadata.create_all(engine)
+        app.dependency_overrides[get_db] = _override_get_db
+        self.addCleanup(app.dependency_overrides.pop, get_db, None)
         self.client = TestClient(app)
 
     def db(self):

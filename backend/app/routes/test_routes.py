@@ -51,23 +51,24 @@ def start_test(
                 detail="Guest trial quota reached. Please sign in with Google to continue."
             )
         cost = None
-    else:
-        wallet = TokenService.get_or_create_wallet(db, current_user)
-        cost = int(TokenService.get_effective_plan(db, wallet.plan_code)["test_start_cost"])
-        TokenService.require_balance(db, current_user, cost)
+    try:
+        hold = None if is_guest(current_user) else TokenService.reserve(db, current_user, ref_type="test_start")
+        session = TestService.create_session(
+            db,
+            config,
+            user_id=None if is_guest(current_user) else current_user.id,
+            guest_id=current_user["id"] if is_guest(current_user) else None,
+        )
+        questions = TestService.get_test_questions(db, config=config)
 
-    session = TestService.create_session(
-        db,
-        config,
-        user_id=None if is_guest(current_user) else current_user.id,
-        guest_id=current_user["id"] if is_guest(current_user) else None,
-    )
-    questions = TestService.get_test_questions(db, config=config)
-
-    if is_guest(current_user):
-        TrialService.increment_test(db, trial_key)
-    else:
-        TokenService.consume_tokens(db, current_user, cost)
+        if is_guest(current_user):
+            TrialService.increment_test(db, trial_key)
+        else:
+            TokenService.commit_reservation(db, current_user, hold.id, ref_id=session.id)
+            db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     return {
         "session": session,

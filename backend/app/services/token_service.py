@@ -1,15 +1,16 @@
 """Token quota and plan service."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.sqlalchemy_models import User, UserTokenWallet, BillingPlan
+from app.models.sqlalchemy_models import User, UserTokenWallet, BillingPlan, TokenReservation, TokenTransaction
+from app.core.observability import request_id
 
 
 PLAN_DEFS: Dict[str, Dict[str, Any]] = {
@@ -77,7 +78,7 @@ class TokenService:
         }
 
     @staticmethod
-    def ensure_plan_rows(db: Session) -> None:
+    def ensure_plan_rows(db: Session, *, commit: bool = True) -> None:
         changed = False
         for code, plan in PLAN_DEFS.items():
             row = db.query(BillingPlan).filter(BillingPlan.code == code).first()
@@ -96,7 +97,7 @@ class TokenService:
                 ))
                 changed = True
         if changed:
-            db.commit()
+            db.commit() if commit else db.flush()
 
     @staticmethod
     def _now() -> datetime:
@@ -125,7 +126,6 @@ class TokenService:
 
     @staticmethod
     def get_effective_plan(db: Session, plan_code: str | None) -> Dict[str, Any]:
-        TokenService.ensure_plan_rows(db)
         code = plan_code or "free"
         row = db.query(BillingPlan).filter(BillingPlan.code == code).first()
         if row:
@@ -133,183 +133,201 @@ class TokenService:
         return TokenService.get_plan(code)
 
     @staticmethod
+    def lock_wallet(db: Session, user: User) -> UserTokenWallet:
+        # A stable parent row also serializes creation of a missing wallet.
+        db.query(User.id).with_hint(User, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql").filter(
+            User.id == user.id
+        ).one()
+        wallet = db.query(UserTokenWallet).filter_by(user_id=user.id).populate_existing().first()
+        if wallet is None:
+            allowance = int(TokenService.get_effective_plan(db, "free")["monthly_tokens"])
+            wallet = UserTokenWallet(
+                user_id=user.id, plan_code="free", token_balance=0,
+                monthly_token_limit=allowance,
+                last_token_reset_at=TokenService._month_key(TokenService._now()),
+            )
+            db.add(wallet)
+            TokenService.apply_delta(db, wallet, allowance, "grant", "initial_wallet")
+            db.flush()
+        return wallet
+
+    @staticmethod
     def get_or_create_wallet(db: Session, user: User) -> UserTokenWallet:
-        wallet = db.query(UserTokenWallet).filter(UserTokenWallet.user_id == user.id).first()
-        if wallet:
-            return wallet
-        plan = TokenService.get_effective_plan(db, "free")
-        wallet = UserTokenWallet(
-            user_id=user.id,
-            plan_code="free",
-            token_balance=int(plan["monthly_tokens"]),
-            monthly_token_limit=int(plan["monthly_tokens"]),
-            last_token_reset_at=TokenService._month_key(TokenService._now()),
-        )
-        db.add(wallet)
-        db.commit()
-        db.refresh(wallet)
+        wallet = db.query(UserTokenWallet).filter_by(user_id=user.id).first()
+        if wallet is None:
+            wallet = TokenService.lock_wallet(db, user)
+            db.commit()
+        return wallet
+
+    @staticmethod
+    def record(db, wallet, amount, kind, ref_type=None, ref_id=None):
+        db.add(TokenTransaction(
+            user_id=wallet.user_id, amount=amount, kind=kind, ref_type=ref_type,
+            ref_id=ref_id, balance_after=wallet.token_balance or 0, request_id=request_id.get(),
+        ))
+
+    @staticmethod
+    def apply_delta(db, wallet, amount, kind, ref_type=None, ref_id=None):
+        wallet.token_balance = int(wallet.token_balance or 0) + amount
+        if wallet.token_balance < 0:
+            raise _insufficient_tokens(wallet.token_balance - amount, -amount)
+        TokenService.record(db, wallet, amount, kind, ref_type, ref_id)
+        return wallet.token_balance
+
+    @staticmethod
+    def _prepare(db, user):
+        wallet = TokenService.lock_wallet(db, user)
+        now = TokenService._now()
+        expires_at = TokenService._parse_dt(wallet.expires_at)
+        expired = bool(wallet.plan_code != "free" and expires_at and expires_at < now)
+        if expired:
+            wallet.plan_code = "free"
+            wallet.expires_at = None
+        allowance = int(TokenService.get_effective_plan(db, wallet.plan_code)["monthly_tokens"])
+        if expired or not wallet.monthly_token_limit:
+            wallet.monthly_token_limit = allowance
+        if not wallet.plan_code:
+            wallet.plan_code = "free"
+        if wallet.token_balance is None:
+            TokenService.apply_delta(db, wallet, allowance, "grant", "initial_wallet")
+        month = TokenService._month_key(now)
+        if wallet.last_token_reset_at != month:
+            if wallet.last_token_reset_at and wallet.token_balance < allowance:
+                TokenService.apply_delta(db, wallet, allowance - wallet.token_balance, "monthly_reset")
+            wallet.monthly_token_limit = allowance
+            wallet.monthly_token_used = 0
+            wallet.last_token_reset_at = month
+        TokenService.release_expired(db, wallet)
         return wallet
 
     @staticmethod
     def ensure_user_plan_initialized(db: Session, user: User) -> None:
-        wallet = TokenService.get_or_create_wallet(db, user)
-        plan = TokenService.get_effective_plan(db, wallet.plan_code)
-        changed = False
-        if not wallet.plan_code:
-            wallet.plan_code = "free"
-            changed = True
-        if wallet.monthly_token_limit is None or wallet.monthly_token_limit <= 0:
-            wallet.monthly_token_limit = int(plan["monthly_tokens"])
-            changed = True
-        if wallet.token_balance is None:
-            wallet.token_balance = int(plan["monthly_tokens"])
-            changed = True
-        if wallet.last_token_reset_at is None:
-            wallet.last_token_reset_at = TokenService._month_key(TokenService._now())
-            changed = True
-        if changed:
-            db.commit()
-
-    @staticmethod
-    def maybe_reset_monthly_quota(db: Session, user: User) -> None:
-        """Start a new month: top the balance up to the plan allowance, never below it.
-
-        Tokens the user still has (leftover, daily bonus, admin grants, top-ups) are kept.
-        """
-        wallet = TokenService.get_or_create_wallet(db, user)
-        current_month = TokenService._month_key(TokenService._now())
-        if wallet.last_token_reset_at != current_month:
-            plan = TokenService.get_effective_plan(db, wallet.plan_code)
-            allowance = int(plan["monthly_tokens"])
-            wallet.monthly_token_limit = allowance
-            wallet.token_balance = max(int(wallet.token_balance or 0), allowance)
-            wallet.monthly_token_used = 0
-            wallet.last_token_reset_at = current_month
-            db.commit()
-
-    @staticmethod
-    def check_and_apply_expiration(db: Session, user: User) -> bool:
-        """Check if user plan has expired and revert to free if so."""
-        wallet = TokenService.get_or_create_wallet(db, user)
-        if not wallet.expires_at or wallet.plan_code == "free":
-            return False
-
-        expires_at = TokenService._parse_dt(wallet.expires_at)
-        if expires_at and expires_at < TokenService._now():
-            wallet.plan_code = "free"
-            wallet.expires_at = None
-            plan = TokenService.get_effective_plan(db, "free")
-            wallet.monthly_token_limit = int(plan["monthly_tokens"])
-            db.commit()
-            return True
-        return False
-
-    @staticmethod
-    def claim_daily_trial_tokens(db: Session, user: User) -> int:
-        """Grant the daily bonus once per day. The claim is a single conditional UPDATE,
-        so two concurrent clicks cannot both succeed."""
-        wallet = TokenService.get_or_create_wallet(db, user)
-        plan = TokenService.get_effective_plan(db, wallet.plan_code)
-        today = TokenService._today_key(TokenService._now())
-        bonus = int(plan["daily_trial_bonus"])
-        claimed = (
-            db.query(UserTokenWallet)
-            .filter(
-                UserTokenWallet.id == wallet.id,
-                or_(
-                    UserTokenWallet.daily_trial_claimed_at.is_(None),
-                    UserTokenWallet.daily_trial_claimed_at != today,
-                ),
-            )
-            .update({
-                UserTokenWallet.daily_trial_claimed_at: today,
-                UserTokenWallet.token_balance: func.coalesce(UserTokenWallet.token_balance, 0) + bonus,
-            }, synchronize_session=False)
-        )
+        TokenService._prepare(db, user)
         db.commit()
-        return bonus if claimed else 0
+
+    maybe_reset_monthly_quota = ensure_user_plan_initialized
+
+    @staticmethod
+    def release_expired(db, wallet):
+        for hold in db.query(TokenReservation).filter(
+            TokenReservation.user_id == wallet.user_id, TokenReservation.status == "open",
+            TokenReservation.expires_at <= TokenService._now(),
+        ):
+            TokenService._release(db, wallet, hold)
+        db.flush()
+
+    @staticmethod
+    def _available(db, wallet):
+        held = db.query(func.sum(TokenReservation.amount)).filter(
+            TokenReservation.user_id == wallet.user_id, TokenReservation.status == "open",
+            TokenReservation.expires_at > TokenService._now(),
+        ).scalar() or 0
+        return int(wallet.token_balance or 0) - held
 
     @staticmethod
     def check_can_consume(db: Session, user: User, required_tokens: int) -> TokenCheckResult:
-        TokenService.ensure_user_plan_initialized(db, user)
-        TokenService.check_and_apply_expiration(db, user)
-        TokenService.maybe_reset_monthly_quota(db, user)
-        wallet = TokenService.get_or_create_wallet(db, user)
-        remaining = int(wallet.token_balance or 0)
-        if remaining < required_tokens:
-            return TokenCheckResult(
-                allowed=False,
-                remaining=remaining,
-                required=required_tokens,
-                reason="insufficient_tokens",
-            )
-        return TokenCheckResult(allowed=True, remaining=remaining, required=required_tokens)
+        wallet = TokenService._prepare(db, user)
+        remaining = TokenService._available(db, wallet)
+        allowed = remaining >= required_tokens
+        return TokenCheckResult(allowed, remaining, required_tokens, None if allowed else "insufficient_tokens")
 
     @staticmethod
     def require_balance(db: Session, user: User, amount: int) -> None:
-        """Fail fast with 402 before doing paid work. Does not deduct anything."""
         check = TokenService.check_can_consume(db, user, amount)
         if not check.allowed:
             raise _insufficient_tokens(check.remaining, check.required)
 
     @staticmethod
-    def consume_tokens(db: Session, user: User, amount: int) -> None:
-        """Deduct tokens atomically: the UPDATE only applies while the balance still covers it."""
-        TokenService.require_balance(db, user, amount)
-        wallet = TokenService.get_or_create_wallet(db, user)
-        balance = func.coalesce(UserTokenWallet.token_balance, 0)
-        updated = (
-            db.query(UserTokenWallet)
-            .filter(UserTokenWallet.id == wallet.id, balance >= amount)
-            .update({
-                UserTokenWallet.token_balance: balance - amount,
-                UserTokenWallet.monthly_token_used: func.coalesce(UserTokenWallet.monthly_token_used, 0) + amount,
-                UserTokenWallet.lifetime_token_used: func.coalesce(UserTokenWallet.lifetime_token_used, 0) + amount,
-            }, synchronize_session=False)
+    def reserve(db, user, *, ref_type, ref_id=None, amount=None):
+        wallet = TokenService._prepare(db, user)
+        if amount is None:
+            plan = TokenService.get_effective_plan(db, wallet.plan_code)
+            amount = int(plan[{"practice": "practice_cost", "test_start": "test_start_cost"}[ref_type]])
+        if amount < 0:
+            raise ValueError("Cannot reserve a negative amount")
+        available = TokenService._available(db, wallet)
+        if available < amount:
+            raise _insufficient_tokens(available, amount)
+        hold = TokenReservation(
+            user_id=wallet.user_id, amount=amount, status="open", ref_type=ref_type, ref_id=ref_id,
+            request_id=request_id.get(), expires_at=TokenService._now() + timedelta(minutes=5),
         )
-        if not updated:
-            # Another request spent the balance between the check and this UPDATE.
-            db.rollback()
-            raise _insufficient_tokens(0, amount)
+        db.add(hold)
+        db.flush()
+        TokenService.record(db, wallet, -amount, "reserve", ref_type, ref_id or hold.id)
+        return hold
+
+    @staticmethod
+    def _release(db, wallet, hold):
+        hold.status = "released"
+        TokenService.record(db, wallet, hold.amount, "release", hold.ref_type, hold.ref_id or hold.id)
+
+    @staticmethod
+    def release_reservation(db, user, hold_id):
+        wallet = TokenService.lock_wallet(db, user)
+        hold = db.get(TokenReservation, hold_id, populate_existing=True)
+        if hold and hold.user_id == user.id and hold.status == "open":
+            TokenService._release(db, wallet, hold)
+
+    @staticmethod
+    def commit_reservation(db, user, hold_id, ref_id=None):
+        wallet = TokenService.lock_wallet(db, user)
+        hold = db.get(TokenReservation, hold_id, populate_existing=True)
+        if not hold or hold.user_id != user.id or hold.status != "open" or hold.expires_at <= TokenService._now():
+            raise HTTPException(409, "Token reservation expired. Please retry.")
+        hold.status = "committed"
+        hold.ref_id = ref_id or hold.ref_id
+        wallet.monthly_token_used = int(wallet.monthly_token_used or 0) + hold.amount
+        wallet.lifetime_token_used = int(wallet.lifetime_token_used or 0) + hold.amount
+        TokenService.apply_delta(db, wallet, -hold.amount, "commit", hold.ref_type, hold.ref_id or hold.id)
+
+    @staticmethod
+    def consume_tokens(db: Session, user: User, amount: int) -> None:
+        hold = TokenService.reserve(db, user, ref_type="usage", amount=amount)
+        TokenService.commit_reservation(db, user, hold.id)
         db.commit()
 
     @staticmethod
     def add_tokens(db: Session, user: User, amount: int) -> int:
-        """Credit tokens atomically and return the new balance."""
-        wallet = TokenService.get_or_create_wallet(db, user)
-        (
-            db.query(UserTokenWallet)
-            .filter(UserTokenWallet.id == wallet.id)
-            .update({
-                UserTokenWallet.token_balance: func.coalesce(UserTokenWallet.token_balance, 0) + amount,
-            }, synchronize_session=False)
-        )
+        wallet = TokenService.lock_wallet(db, user)
+        balance = TokenService.apply_delta(db, wallet, amount, "grant")
         db.commit()
-        db.refresh(wallet)
-        return int(wallet.token_balance or 0)
+        return balance
+
+    @staticmethod
+    def claim_daily_trial_tokens(db: Session, user: User) -> int:
+        wallet = TokenService._prepare(db, user)
+        today = TokenService._today_key(TokenService._now())
+        if wallet.daily_trial_claimed_at == today:
+            db.commit()
+            return 0
+        bonus = int(TokenService.get_effective_plan(db, wallet.plan_code)["daily_trial_bonus"])
+        wallet.daily_trial_claimed_at = today
+        TokenService.apply_delta(db, wallet, bonus, "daily_bonus")
+        db.commit()
+        return bonus
 
     @staticmethod
     def reward_social_follow(db: Session, user: User, platform: str) -> int:
         if not settings.SOCIAL_REWARD_ENABLED:
-            raise HTTPException(status_code=403, detail="Social follow rewards are currently disabled.")
-
-        wallet = TokenService.get_or_create_wallet(db, user)
-        platform = platform.lower()
-        if platform not in {"facebook", "x"}:
-            raise HTTPException(status_code=400, detail="Unsupported platform")
-        rewarded_col = UserTokenWallet.facebook_rewarded if platform == "facebook" else UserTokenWallet.x_rewarded
-        if getattr(wallet, rewarded_col.key):
+            raise HTTPException(403, "Social follow rewards are currently disabled.")
+        flag = {"facebook": "facebook_rewarded", "x": "x_rewarded"}.get(platform.lower())
+        if not flag:
+            raise HTTPException(400, "Unsupported platform")
+        wallet = TokenService._prepare(db, user)
+        if getattr(wallet, flag):
+            db.commit()
             return 0
-        claimed = (
-            db.query(UserTokenWallet)
-            .filter(UserTokenWallet.id == wallet.id, or_(rewarded_col.is_(None), rewarded_col == False))  # noqa: E712
-            .update({
-                rewarded_col: True,
-                UserTokenWallet.token_balance: func.coalesce(UserTokenWallet.token_balance, 0) + SOCIAL_REWARD_TOKENS,
-            }, synchronize_session=False)
-        )
+        setattr(wallet, flag, True)
+        TokenService.apply_delta(db, wallet, SOCIAL_REWARD_TOKENS, "grant", platform)
         db.commit()
-        return SOCIAL_REWARD_TOKENS if claimed else 0
+        return SOCIAL_REWARD_TOKENS
+
+    @staticmethod
+    def transactions(db, user, limit=50, offset=0):
+        return db.query(TokenTransaction).filter_by(user_id=user.id).order_by(
+            TokenTransaction.created_at.desc(), TokenTransaction.id.desc()
+        ).offset(offset).limit(limit).all()
 
     @staticmethod
     def get_user_usage(user: User) -> Dict[str, Any]:

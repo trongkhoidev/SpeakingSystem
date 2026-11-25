@@ -5,10 +5,13 @@ patch raises and is logged by the caller instead of being silently skipped.
 """
 
 import logging
+from pathlib import Path
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
+from sqlalchemy.schema import CreateIndex
 
-from app.core.database import engine
+from app.core.database import Base, engine
+from app.models.sqlalchemy_models import CHECKS
 
 logger = logging.getLogger(__name__)
 
@@ -34,21 +37,63 @@ def _column_exists(conn, table: str, column: str) -> bool:
     row = conn.execute(
         text(
             "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS "
-            "WHERE TABLE_NAME = :table AND COLUMN_NAME = :column"
+            "WHERE TABLE_SCHEMA = SCHEMA_NAME() AND TABLE_NAME = :table AND COLUMN_NAME = :column"
         ),
         {"table": table, "column": column},
     ).first()
     return row is not None
 
 
-def migrate():
-    with engine.begin() as conn:
-        for table, column, definition in COLUMN_PATCHES:
-            if _column_exists(conn, table, column):
-                continue
-            conn.execute(text(f"ALTER TABLE {table} ADD {column} {definition}"))
-            logger.info(f"Added {column} to {table}")
-    logger.info("Migration complete.")
+def migrate(bind=engine):
+    """Serialize SQL Server startup migrations and apply schema additions in one transaction."""
+    violations = {}
+    with bind.begin() as conn:
+        conn.exec_driver_sql("""
+            DECLARE @result INT;
+            EXEC @result = sp_getapplock @Resource='lexilearn-schema', @LockMode='Exclusive', @LockTimeout=30000;
+            IF @result < 0 THROW 51000, 'Could not acquire migration lock', 1;
+        """)
+        Base.metadata.create_all(conn)
+        patches = [*COLUMN_PATCHES, *(
+            (table, name, definition)
+            for table in ("practice_answers", "test_answers")
+            for name, definition in (
+                ("idempotency_key", "VARCHAR(64) NULL"), ("request_id", "VARCHAR(100) NULL"),
+                ("provider", "VARCHAR(40) NULL"), ("model", "VARCHAR(100) NULL"),
+                ("speech_evidence", "NVARCHAR(MAX) NULL"), ("audio_status", "VARCHAR(12) NULL"),
+                ("audio_pending_data", "VARBINARY(MAX) NULL"),
+            )
+        )]
+        for table, column, definition in patches:
+            if not _column_exists(conn, table, column):
+                conn.exec_driver_sql(f"ALTER TABLE dbo.{table} ADD {column} {definition}")
+                logger.info("migration_column_added", extra={"table": table, "column": column})
+
+        for table in Base.metadata.sorted_tables:
+            existing = {index["name"] for index in inspect(conn).get_indexes(table.name)}
+            for index in table.indexes:
+                if index.name not in existing:
+                    conn.execute(CreateIndex(index))
+
+        for table, checks in CHECKS.items():
+            existing = set(conn.execute(text(
+                "SELECT name FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(:table)"
+            ), {"table": f"dbo.{table}"}).scalars())
+            for column, condition in checks.items():
+                name = f"ck_{table}_{column}"
+                count = conn.exec_driver_sql(f"SELECT COUNT_BIG(*) FROM dbo.{table} WHERE NOT ({condition})").scalar_one()
+                if count:
+                    violations[name] = count
+                    logger.warning("migration_legacy_check_violations", extra={"constraint": name, "rows": count})
+                if name not in existing:
+                    mode = "NOCHECK" if count else "CHECK"
+                    conn.exec_driver_sql(f"ALTER TABLE dbo.{table} WITH {mode} ADD CONSTRAINT {name} CHECK ({condition})")
+
+        conn.exec_driver_sql("DROP INDEX IF EXISTS ix_users_id ON dbo.users")
+        for batch in Path(__file__).with_name("create_triggers.sql").read_text().split("\nGO"):
+            if batch.strip():
+                conn.exec_driver_sql(batch.strip())
+    return violations
 
 
 if __name__ == "__main__":

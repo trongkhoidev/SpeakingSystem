@@ -25,7 +25,18 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
     
     # LLM (Gemini, GPT, or DeepSeek)
-    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "gemini")  # gemini, openai, or deepseek
+    LLM_PROVIDERS: str = "groq,openai"
+    LLM_MODEL_GEMINI: str = "gemini-2.5-flash"
+    LLM_MODEL_OPENAI: str = "gpt-4o-mini"
+    LLM_MODEL_DEEPSEEK: str = "deepseek-chat"
+    LLM_MODEL_GROQ: str = "openai/gpt-oss-120b"
+    LLM_TIMEOUT_SECONDS: float = 30
+    PROVIDER_CONCURRENCY: int = 25
+    PROVIDER_QUEUE_TIMEOUT_SECONDS: float = 5
+    EMBEDDING_PROVIDERS: str = "gemini,openai"
+    EMBEDDING_MODEL_GEMINI: str = "gemini-embedding-001"
+    EMBEDDING_MODEL_OPENAI: str = "text-embedding-3-small"
+    EMBEDDING_TIMEOUT_SECONDS: float = 8
     GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY")
     OPENAI_API_KEY: Optional[str] = os.getenv("OPENAI_API_KEY")
     OPENAI_TRANSCRIPTION_MODEL: str = os.getenv("OPENAI_TRANSCRIPTION_MODEL", "gpt-transcribe")

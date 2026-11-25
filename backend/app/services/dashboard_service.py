@@ -4,10 +4,22 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, desc, distinct, Date, cast
 from datetime import datetime, timedelta, date
 from typing import List, Dict, Any
-from ..models.sqlalchemy_models import PracticeAnswer, PracticeSession, Question, Topic, User
+from ..models.sqlalchemy_models import User, PracticeAnswer, PracticeSession, Question, Topic
+
 
 
 class DashboardService:
+    @staticmethod
+    def record_progress(db, user_id, band):
+        user = db.query(User).with_hint(User, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql").filter_by(id=user_id).one()
+        today = date.today()
+        if user.last_practice_date != today:
+            previous = user.day_streak or 0
+            user.day_streak = previous + 1 if user.last_practice_date == today - timedelta(days=1) else 1
+            user.last_practice_date = today
+        user.estimated_band = band
+
+
     @staticmethod
     def get_streak(user_id: str, db: Session) -> int:
         """Calculate the current daily streak for a user."""

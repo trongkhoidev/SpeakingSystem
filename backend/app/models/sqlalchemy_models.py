@@ -1,14 +1,13 @@
 """SQLAlchemy ORM models aligned with the approved design ERD."""
 
-from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, Text, Date, DECIMAL
+from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, Date, DateTime, DECIMAL, Index, CheckConstraint, text, LargeBinary
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from datetime import datetime
 import uuid
 from ..core.database import Base
 
-from sqlalchemy.dialects.mssql import NVARCHAR as MSSQL_NVARCHAR
-from ..core.database import Base
+from sqlalchemy.dialects.mssql import DATETIME2, NVARCHAR as MSSQL_NVARCHAR
 
 # Map to NVARCHAR(MAX) for SQL Server
 NVARCHAR_MAX = MSSQL_NVARCHAR(None)
@@ -22,8 +21,9 @@ class User(Base):
     since it's the primary identifier from Google OAuth.
     """
     __tablename__ = "users"
+    __table_args__ = {"implicit_returning": False}
     
-    id = Column(String(255), primary_key=True, index=True)  # Google Sub ID
+    id = Column(String(255), primary_key=True)  # Google Sub ID
     email = Column(MSSQL_NVARCHAR(100), unique=True, index=True, nullable=False)
     full_name = Column(MSSQL_NVARCHAR(200))
     google_id = Column(MSSQL_NVARCHAR(500), nullable=True)
@@ -81,7 +81,7 @@ class CustomQuestion(Base):
     __tablename__ = "custom_questions"
     
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id = Column(String(255), ForeignKey("users.id"), nullable=True)  # Nullable for guests
+    user_id = Column(String(255), ForeignKey("users.id"), nullable=True, index=True)  # Nullable for guests
     part = Column(Integer, nullable=False)  # 1, 2, or 3
     question_text = Column(NVARCHAR_MAX, nullable=False)
     session_id = Column(String(36), ForeignKey("practice_sessions.id"), nullable=True)
@@ -97,7 +97,7 @@ class PracticeSession(Base):
     __tablename__ = "practice_sessions"
     
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id = Column(String(255), ForeignKey("users.id"), nullable=True)  # Nullable for guests
+    user_id = Column(String(255), ForeignKey("users.id"), nullable=True, index=True)  # Nullable for guests
     title = Column(NVARCHAR_MAX, nullable=True)
     topic_id = Column(String(36), ForeignKey("topics.id"), nullable=True)
     part = Column(Integer, nullable=True)
@@ -112,9 +112,22 @@ class PracticeSession(Base):
 class PracticeAnswer(Base):
     """Individual practice answer with full scoring data."""
     __tablename__ = "practice_answers"
+    __table_args__ = (
+        Index("ux_practice_answers_idempotency_key", "idempotency_key", unique=True,
+              mssql_where=text("idempotency_key IS NOT NULL"), sqlite_where=text("idempotency_key IS NOT NULL")),
+    )
+
+    idempotency_key = Column(String(64), nullable=True)
+    request_id = Column(String(100), nullable=True)
+    provider = Column(String(40), nullable=True)
+    model = Column(String(100), nullable=True)
+    speech_evidence = Column(NVARCHAR_MAX, nullable=True)
+    audio_status = Column(String(12), nullable=True)
+    audio_pending_data = Column(LargeBinary, nullable=True)
+
     
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    session_id = Column(String(36), ForeignKey("practice_sessions.id"), nullable=True)
+    session_id = Column(String(36), ForeignKey("practice_sessions.id"), nullable=True, index=True)
     question_id = Column(String(36), ForeignKey("questions.id"), nullable=True)
     custom_question_id = Column(String(36), ForeignKey("custom_questions.id"), nullable=True)
     
@@ -154,7 +167,7 @@ class TestSession(Base):
     __tablename__ = "test_sessions"
     
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id = Column(String(255), ForeignKey("users.id"), nullable=True)  # Nullable for guests
+    user_id = Column(String(255), ForeignKey("users.id"), nullable=True, index=True)  # Nullable for guests
     guest_id = Column(String(100), nullable=True)  # owner key for guest sessions (user_id stays NULL)
     exam_set_id = Column(String(36), ForeignKey("exam_sets.id"), nullable=True)
     examiner_voice = Column(MSSQL_NVARCHAR(100), nullable=True)
@@ -175,9 +188,22 @@ class TestSession(Base):
 class TestAnswer(Base):
     """Individual test answer."""
     __tablename__ = "test_answers"
+    __table_args__ = (
+        Index("ux_test_answers_idempotency_key", "idempotency_key", unique=True,
+              mssql_where=text("idempotency_key IS NOT NULL"), sqlite_where=text("idempotency_key IS NOT NULL")),
+    )
+
+    idempotency_key = Column(String(64), nullable=True)
+    request_id = Column(String(100), nullable=True)
+    provider = Column(String(40), nullable=True)
+    model = Column(String(100), nullable=True)
+    speech_evidence = Column(NVARCHAR_MAX, nullable=True)
+    audio_status = Column(String(12), nullable=True)
+    audio_pending_data = Column(LargeBinary, nullable=True)
+
     
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    test_session_id = Column(String(36), ForeignKey("test_sessions.id"), nullable=False)
+    test_session_id = Column(String(36), ForeignKey("test_sessions.id"), nullable=False, index=True)
     question_id = Column(String(36), ForeignKey("questions.id"), nullable=False)
     part_number = Column(Integer, nullable=True)
     
@@ -317,10 +343,108 @@ class TokenAllocation(Base):
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     admin_id = Column(String(255), ForeignKey("users.id"), nullable=False)
-    user_id = Column(String(255), ForeignKey("users.id"), nullable=False)
+    user_id = Column(String(255), ForeignKey("users.id"), nullable=False, index=True)
     amount = Column(Integer, nullable=False)
     reason = Column(NVARCHAR_MAX, nullable=True)
     created_at = Column(MSSQL_NVARCHAR(50), server_default=func.now())
 
     admin = relationship("User", foreign_keys=[admin_id])
     recipient = relationship("User", foreign_keys=[user_id])
+
+
+UTC_DATETIME = DateTime().with_variant(DATETIME2(), "mssql")
+
+
+class TokenTransaction(Base):
+    __tablename__ = "token_transactions"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(255), ForeignKey("users.id"), nullable=False, index=True)
+    amount = Column(Integer, nullable=False)
+    kind = Column(String(20), nullable=False)
+    ref_type = Column(String(40), nullable=True)
+    ref_id = Column(String(100), nullable=True)
+    balance_after = Column(Integer, nullable=False)
+    request_id = Column(String(100), nullable=True)
+    created_at = Column(UTC_DATETIME, nullable=False, server_default=func.now())
+
+
+class TokenReservation(Base):
+    __tablename__ = "token_reservations"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(255), ForeignKey("users.id"), nullable=False, index=True)
+    amount = Column(Integer, nullable=False)
+    status = Column(String(12), nullable=False)
+    ref_type = Column(String(40), nullable=True)
+    ref_id = Column(String(100), nullable=True)
+    request_id = Column(String(100), nullable=True)
+    expires_at = Column(UTC_DATETIME, nullable=False, index=True)
+    created_at = Column(UTC_DATETIME, nullable=False, server_default=func.now())
+
+
+class AdminAuditLog(Base):
+    __tablename__ = "admin_audit_logs"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    admin_id = Column(String(255), ForeignKey("users.id"), nullable=False, index=True)
+    action = Column(String(80), nullable=False)
+    target_type = Column(String(50), nullable=False)
+    target_id = Column(String(255), nullable=True)
+    before_json = Column(NVARCHAR_MAX, nullable=True)
+    after_json = Column(NVARCHAR_MAX, nullable=True)
+    request_id = Column(String(100), nullable=True)
+    created_at = Column(UTC_DATETIME, nullable=False, server_default=func.now())
+
+
+class AssessmentAudit(Base):
+    __tablename__ = "assessment_audit"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    request_id = Column(String(100), nullable=True, index=True)
+    idempotency_key = Column(String(64), nullable=True, index=True)
+    user_id = Column(String(255), nullable=True)
+    guest_id = Column(String(100), nullable=True)
+    provider = Column(String(40), nullable=True)
+    model = Column(String(100), nullable=True)
+    audio_seconds = Column(Float, nullable=True)
+    latency_ms = Column(NVARCHAR_MAX, nullable=True)
+    cost_usd = Column(DECIMAL(16, 8), nullable=False, default=0)
+    outcome = Column(String(30), nullable=False)
+    created_at = Column(UTC_DATETIME, nullable=False, server_default=func.now(), index=True)
+
+
+class AssessmentSubmission(Base):
+    """Durable idempotency claim and replay payload, also for guest/off-topic submissions."""
+    __tablename__ = "assessment_submissions"
+
+    key = Column(String(64), primary_key=True)
+    principal = Column(String(255), nullable=False)
+    scope = Column(String(80), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    result_json = Column(NVARCHAR_MAX, nullable=True)
+    expires_at = Column(UTC_DATETIME, nullable=False)
+
+
+CHECKS = {
+    "user_feedbacks": {"rating": "rating BETWEEN 1 AND 5"},
+    "users": {"estimated_band": "estimated_band BETWEEN 0 AND 9",
+              "status": "status IN ('active','suspended','inactive','banned')"},
+    "user_token_wallets": {"token_balance": "token_balance >= 0"},
+    "subscription_requests": {"status": "status IN ('pending','approved','rejected')"},
+    "test_sessions": {"overall_band": "overall_band BETWEEN 0 AND 9", "parts_included": "parts_included BETWEEN 1 AND 3"},
+    "token_reservations": {"status": "status IN ('open','committed','released')", "amount": "amount >= 0"},
+    "token_transactions": {"kind": "kind IN ('reserve','commit','release','grant','subscription','daily_bonus','monthly_reset')"},
+}
+for table in ("topics", "questions", "custom_questions", "practice_sessions"):
+    CHECKS.setdefault(table, {})["part"] = "part BETWEEN 1 AND 3"
+for table in ("practice_answers", "test_answers"):
+    CHECKS[table] = {band: f"{band} BETWEEN 0 AND 9" for band in (
+        "overall_band", "fc_band", "lr_band", "gra_band", "pronunciation_band",
+    )}
+    CHECKS[table]["audio_status"] = "audio_status IN ('stored','pending','failed')"
+CHECKS["test_answers"]["part_number"] = "part_number BETWEEN 1 AND 3"
+
+for table, checks in CHECKS.items():
+    for field, condition in checks.items():
+        Base.metadata.tables[table].append_constraint(CheckConstraint(condition, name=f"ck_{table}_{field}"))

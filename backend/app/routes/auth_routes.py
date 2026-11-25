@@ -13,6 +13,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.services.token_service import TokenService
 from app.core.database import get_db
 from app.models.schemas import GoogleLoginRequest, Token, User as UserSchema
 from app.models.sqlalchemy_models import GuestTrial, User
@@ -161,6 +162,8 @@ async def google_login(
             if is_env_admin and user.role != "admin":
                 user.role = "admin"
 
+        db.flush()
+        TokenService.lock_wallet(db, user)
         db.commit()
         db.refresh(user)
 

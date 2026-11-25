@@ -1,6 +1,6 @@
 """Billing, plans, and token usage routes."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -139,3 +139,14 @@ def request_subscribe_plan(
         "duration_months": duration_months,
         "status": "pending",
     }
+
+
+@router.get("/transactions")
+def list_transactions(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user = require_registered_user(current_user)
+    return {"transactions": TokenService.transactions(db, user, limit, offset)}

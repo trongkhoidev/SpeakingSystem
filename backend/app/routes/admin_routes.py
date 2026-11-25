@@ -281,7 +281,7 @@ def approve_subscription_request(
         raise HTTPException(status_code=404, detail="User not found")
 
     plan = TokenService.get_effective_plan(db, req.plan_code)
-    wallet = TokenService.get_or_create_wallet(db, user)  # commits internally, so it runs before the claim
+    wallet = TokenService.lock_wallet(db, user)
 
     # Tier weights decide between a renewal/upgrade and a top-up of a cheaper plan.
     TIER_WEIGHTS = {"free": 0, "basic": 1, "plus": 2}
@@ -290,9 +290,7 @@ def approve_subscription_request(
     tokens_to_add = int(plan["monthly_tokens"])
 
     # Relative update, so a concurrent spend or grant is never overwritten.
-    wallet_updates = {
-        UserTokenWallet.token_balance: func.coalesce(UserTokenWallet.token_balance, 0) + tokens_to_add,
-    }
+    wallet_updates = {}
     if new_tier >= current_tier:
         now = TokenService._now()
         duration = req.duration_months or 1
@@ -324,11 +322,10 @@ def approve_subscription_request(
         db.rollback()
         raise HTTPException(status_code=400, detail="Request already reviewed")
 
-    db.query(UserTokenWallet).filter(UserTokenWallet.id == wallet.id).update(
-        wallet_updates, synchronize_session=False
-    )
+    for field, value in wallet_updates.items():
+        setattr(wallet, field.key, value)
+    TokenService.apply_delta(db, wallet, tokens_to_add, "subscription", "subscription_request", request_id)
     db.commit()
-    db.refresh(wallet)
 
     return {
         "message": "Request approved",
@@ -537,23 +534,15 @@ def allocate_tokens(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    TokenService.get_or_create_wallet(db, user)  # make sure the wallet row exists (commits)
-    admin_id = admin_user.get("id") if isinstance(admin_user, dict) else admin_user.id
-    # Balance change and audit row commit together.
-    db.query(UserTokenWallet).filter(UserTokenWallet.user_id == user.id).update(
-        {UserTokenWallet.token_balance: func.coalesce(UserTokenWallet.token_balance, 0) + amount},
-        synchronize_session=False,
-    )
-    db.add(TokenAllocation(
-        admin_id=admin_id,
-        user_id=user.id,
-        amount=amount,
-        reason=reason,
+    wallet = TokenService.lock_wallet(db, user)
+    allocation = TokenAllocation(
+        admin_id=admin_user.id, user_id=user.id, amount=amount, reason=reason,
         created_at=datetime.utcnow().isoformat(),
-    ))
+    )
+    db.add(allocation)
+    db.flush()
+    TokenService.apply_delta(db, wallet, amount, "grant", "token_allocation", allocation.id)
     db.commit()
-
-    wallet = TokenService.get_or_create_wallet(db, user)
     return {
         "message": f"Allocated {amount} tokens to {target_email}",
         "new_balance": int(wallet.token_balance or 0),

@@ -9,11 +9,15 @@ from app.models.assessment import IELTSAssessmentResult, BandScores
 from app.services.transcription import create_transcriber
 from app.services.acoustic_service import AcousticService
 from app.services.llm_service import LLMService
+from app.resilience import ProviderError
 from app.services.scoring_service import ScoringService
 from app.services.gatekeeper_service import GatekeeperService
 from app.services.audio_preprocessor import AudioPreprocessor
 from app.services.blob_service import BlobService
 from sqlalchemy.orm import Session
+from sqlalchemy import func
+from app.services.dashboard_service import DashboardService
+from app.models.sqlalchemy_models import PracticeSession
 from app.models.sqlalchemy_models import PracticeAnswer, TestAnswer, TestSession
 from uuid import UUID
 
@@ -133,16 +137,14 @@ class AssessmentService:
             speech_evidence.prosody_score,
         )
         
-        # BandScores uses aliases FC/LR/GRA/PRON (model has populate_by_name=True)
-        # Scores from LLM are 0-9; clamp to valid IELTS range
         try:
-            fc_score  = max(1.0, min(9.0, float(feedback_json.get("FC", {}).get("score", 0))))
-            lr_score  = max(1.0, min(9.0, float(feedback_json.get("LR", {}).get("score", 0))))
-            gra_score = max(1.0, min(9.0, float(feedback_json.get("GRA", {}).get("score", 0))))
-            logger.info(f"Extracted Scores: FC={fc_score}, LR={lr_score}, GRA={gra_score}")
-        except (TypeError, ValueError) as e:
-            logger.error(f"Error parsing scores from LLM: {str(e)}. Raw feedback: {feedback_json}")
-            fc_score, lr_score, gra_score = 4.0, 4.0, 4.0
+            fc_score, lr_score, gra_score = (
+                float(feedback_json[criterion]["score"]) for criterion in ("FC", "LR", "GRA")
+            )
+            if not all(0 <= score <= 9 for score in (fc_score, lr_score, gra_score)):
+                raise ValueError("Scores out of range")
+        except (KeyError, TypeError, ValueError):
+            raise ProviderError(502, "AI provider returned invalid scores.") from None
 
         if pron_band is not None:  # None = no timing/confidence evidence; never invent a band
             pron_band = max(1.0, min(9.0, pron_band))
@@ -215,6 +217,12 @@ class AssessmentService:
                     word_details=json.dumps(colored_tokens)
                 )
             db.add(answer)
+            db.flush()
+            if not is_test_session:
+                average = db.query(func.avg(PracticeAnswer.overall_band)).join(PracticeSession).filter(
+                    PracticeSession.user_id == user_id,
+                ).scalar()
+                DashboardService.record_progress(db, user_id, self.scoring_service._round_ielts(float(average)))
             db.commit()
             db.refresh(answer)
 

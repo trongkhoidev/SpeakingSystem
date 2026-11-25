@@ -1,6 +1,6 @@
 """Pydantic schemas for API requests and responses."""
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, Field, EmailStr
 from typing import Optional, List, Any
 from datetime import datetime
 
@@ -124,7 +124,7 @@ class DashboardResponse(BaseModel):
 
 class UserFeedbackCreate(BaseModel):
     user_id: Optional[str] = None
-    rating: int
+    rating: int = Field(ge=1, le=5)
     comment: Optional[str] = None
     category: Optional[str] = "General"
 
