@@ -80,6 +80,7 @@ class AssessmentScenarios(DBTestCase):
         stack.enter_context(mock.patch.object(service.llm_service, "analyze_comprehensive_stage2", llm))
         self.llm = llm
         stack.enter_context(mock.patch.object(service.blob_service, "store", mock.AsyncMock(return_value=None)))
+        stack.enter_context(mock.patch.object(service.blob_service, "delete", mock.AsyncMock()))
         return stt
 
     def submit(self, user="learner", data=None, key=None, **fields):
@@ -99,6 +100,7 @@ class AssessmentScenarios(DBTestCase):
         second = self.submit(key="one-recording")
         self.assertEqual(first.status_code, 200, first.text)
         self.assertEqual(second.json(), first.json())
+        self.assertEqual(self.submit(key="one-recording").json(), first.json())
         self.assertEqual(first.headers["X-Request-ID"], "trace-example")
         self.assertEqual(first.json()["audio_status"], "pending")
         self.assertEqual(first.json()["color_coded_transcript"][0]["color"], "neutral")
@@ -154,6 +156,25 @@ class AssessmentScenarios(DBTestCase):
         with self.db() as db:
             self.assertEqual(db.query(TokenReservation).one().status, "released")
             self.assertEqual(db.query(AssessmentAudit).one().outcome, "http_504")
+
+    def test_llm_and_whole_request_timeout_are_504_and_release_tokens(self):
+        self.add_user("learner", balance=100)
+        self.fake_pipeline()
+
+        async def hang(*args):
+            await asyncio.Event().wait()
+
+        self.llm.side_effect = hang
+        for index, setting in enumerate(("LLM_TIMEOUT_SECONDS", "ASSESSMENT_TIMEOUT_SECONDS")):
+            with self.subTest(setting=setting), \
+                 mock.patch.object(settings, setting, 0.03), \
+                 mock.patch.object(AudioPreprocessor, "prepare", mock.AsyncMock(return_value=(b"wav", 2, "wav"))):
+                response = self.submit(key=f"linguistic-timeout-{index}")
+                self.assertEqual(response.status_code, 504, response.text)
+        self.assertEqual(self.balance("learner"), 100)
+        self.assertEqual(self.count(PracticeAnswer), 0)
+        with self.db() as db:
+            self.assertEqual({hold.status for hold in db.query(TokenReservation)}, {"released"})
 
     def test_off_topic_skips_llm_and_releases_credit_by_default(self):
         self.add_user("learner", balance=100)

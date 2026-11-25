@@ -4,13 +4,15 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from tests.test_core_flows import API, DBTestCase, _auth, _assessment_result
+try:
+    from test_core_flows import API, DBTestCase, _auth
+except ModuleNotFoundError:
+    from tests.test_core_flows import API, DBTestCase, _auth
 from app.infra.config import settings
 from app.integrations.stt.contracts import TranscriptionResponse
 from app.infra.db.models import PracticeAnswer, PracticeSession, TestSession
 from app.api import speech_routes, test_routes
 from app.domain.gatekeeper import GatekeeperService
-from app.domain.linguistic import LLMService
 
 
 class AssessmentFailures(DBTestCase):
@@ -21,6 +23,8 @@ class AssessmentFailures(DBTestCase):
         with mock.patch.object(service.whisper_service, "transcribe", mock.AsyncMock(return_value=transcript)), \
              mock.patch.object(service.gatekeeper_service, "check_relevance", mock.AsyncMock(return_value=(True, 90))), \
              mock.patch("app.domain.assessment.AudioPreprocessor.prepare", mock.AsyncMock(return_value=(b"wav", 2, "wav"))), \
+             mock.patch.object(service.blob_service, "store", mock.AsyncMock(return_value=None)), \
+             mock.patch.object(service.blob_service, "delete", mock.AsyncMock()), \
              mock.patch.object(service.llm_service, "_generate_json", mock.AsyncMock(side_effect=HTTPException(502))):
             response = self.assess_request(_auth("provider-failure"))
         self.assertEqual(response.status_code, 502)

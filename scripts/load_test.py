@@ -118,6 +118,7 @@ async def run(args, database):
             patches.enter_context(mock.patch.object(service.llm_service, "analyze_comprehensive_stage2", score))
             patches.enter_context(mock.patch.object(service.blob_service, "store", mock.AsyncMock(return_value="fake-audio.wav")))
             patches.enter_context(mock.patch.object(service.blob_service, "get_signed_url", return_value=None))
+            patches.enter_context(mock.patch.object(service.blob_service, "delete", mock.AsyncMock()))
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local.example") as client:
                 async def submit(user):
                     headers = {"Authorization": f"Bearer {create_access_token({'sub': user})}",
