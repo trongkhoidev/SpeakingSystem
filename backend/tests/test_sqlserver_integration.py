@@ -11,10 +11,10 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from app.core.database import Base
-from app.models.sqlalchemy_models import SubscriptionRequest, User, UserTokenWallet
-from app.routes.admin_routes import allocate_tokens, approve_subscription_request
-from app.services.token_service import TokenService
+from app.infra.db import Base
+from app.infra.db.models import SubscriptionRequest, User, UserTokenWallet
+from app.api.admin_routes import allocate_tokens, approve_subscription_request
+from app.domain.wallet import TokenService
 import migrate_db
 
 

@@ -1,8 +1,8 @@
 import sys
 import os
-from .core.database import engine, Base
+from .infra.db import engine, Base
 # Import all models here so they are registered with Base.metadata
-from .models.sqlalchemy_models import (
+from .infra.db.models import (
     User, Topic, Question, CustomQuestion, 
     PracticeSession, PracticeAnswer, 
     TestSession, TestAnswer, 

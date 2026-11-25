@@ -1,6 +1,6 @@
 
-from app.core.database import engine, Base
-from app.models.sqlalchemy_models import User, Topic, Question, CustomQuestion, PracticeSession, PracticeAnswer, TestSession, TestAnswer
+from app.infra.db import engine, Base
+from app.infra.db.models import User, Topic, Question, CustomQuestion, PracticeSession, PracticeAnswer, TestSession, TestAnswer
 import logging
 
 logging.basicConfig(level=logging.INFO)

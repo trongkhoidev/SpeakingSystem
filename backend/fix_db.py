@@ -1,7 +1,7 @@
 import os
 import sys
 from sqlalchemy import create_engine, text
-from app.core.config import settings
+from app.infra.config import settings
 
 def fix_db():
     print(f"Connecting to database: {settings.DB_SERVER}/{settings.DB_NAME}")

@@ -2,7 +2,7 @@
 import json
 from typing import Protocol
 
-from app.core.config import settings
+from app.infra.config import settings
 from app.integrations.clients import gemini_client, openai_client
 from app.resilience import ProviderError, external_call
 

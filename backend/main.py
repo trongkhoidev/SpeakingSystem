@@ -7,8 +7,8 @@ from contextlib import asynccontextmanager
 import logging
 import threading
 import warnings
-from app.core.config import settings
-from app.routes import main_router
+from app.infra.config import settings
+from app.api import main_router
 
 # Suppress minor runtime warnings that don't affect functionality
 warnings.filterwarnings("ignore", category=RuntimeWarning, module="pydub.*")
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 def _preload_local_whisper() -> None:
     try:
-        from app.services.local_whisper_service import preload_model
+        from app.integrations.stt.local import preload_model
         preload_model()
         logger.info("✅ Local Whisper model ready")
     except Exception as e:

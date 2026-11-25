@@ -17,12 +17,12 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-from app.core.config import settings
-from app.services.assessment_service import AssessmentService
-from app.services.audio_preprocessor import AudioPreprocessor
-from app.services.local_whisper_service import LocalWhisperService
-from app.services.transcription import create_transcriber
-from app.services.whisper_service import WhisperService
+from app.infra.config import settings
+from app.domain.assessment import AssessmentService
+from app.integrations.audio import AudioPreprocessor
+from app.integrations.stt.local import LocalWhisperService
+from app.integrations.stt import create_transcriber
+from app.integrations.stt.openai import WhisperService
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ielts_sample_en.wav"
 QUESTION_ID = "3f1c1f2e-0000-4000-8000-000000000001"

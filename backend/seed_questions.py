@@ -1,6 +1,6 @@
 import uuid
-from app.core.database import SessionLocal
-from app.models.sqlalchemy_models import Question, Topic, ExamSet
+from app.infra.db import SessionLocal
+from app.infra.db.models import Question, Topic, ExamSet
 
 def seed():
     db = SessionLocal()

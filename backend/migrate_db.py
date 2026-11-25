@@ -10,8 +10,8 @@ from pathlib import Path
 from sqlalchemy import inspect, text
 from sqlalchemy.schema import CreateIndex
 
-from app.core.database import Base, engine
-from app.models.sqlalchemy_models import CHECKS
+from app.infra.db import Base, engine
+from app.infra.db.models import CHECKS
 
 logger = logging.getLogger(__name__)
 

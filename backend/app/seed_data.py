@@ -1,5 +1,5 @@
-from app.core.database import SessionLocal
-from app.models.sqlalchemy_models import Topic, Question, ExamSet
+from app.infra.db import SessionLocal
+from app.infra.db.models import Topic, Question, ExamSet
 import json
 
 def seed_data():

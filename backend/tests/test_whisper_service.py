@@ -2,9 +2,9 @@ import math
 import types
 import unittest
 
-from app.models.audio import TranscriptionResponse
-from app.services.acoustic_service import AcousticService
-from app.services.whisper_service import WhisperService
+from app.integrations.stt.contracts import TranscriptionResponse
+from app.integrations.pronunciation import AcousticService
+from app.integrations.stt.openai import WhisperService
 
 
 class _FakeTranscriptions:

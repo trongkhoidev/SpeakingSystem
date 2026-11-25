@@ -18,20 +18,20 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from main import app
-from app.core.config import settings
-from app.core.database import Base, get_db
-from app.models.assessment import BandScores, IELTSAssessmentResult
-from app.models.sqlalchemy_models import (
+from app.infra.config import settings
+from app.infra.db import Base, get_db
+from app.domain.assessment_contracts import BandScores, IELTSAssessmentResult
+from app.infra.db.models import (
     PracticeSession, SubscriptionRequest, TestSession as TestSessionRow, User, UserTokenWallet,
 )
-from app.routes import speech_routes, test_routes
-from app.models.audio import TranscriptionResponse
-from app.services.acoustic_service import AcousticService
-from app.services.assessment_service import AssessmentService
-from app.services.audio_preprocessor import AudioPreprocessor
-from app.services.scoring_service import ScoringService
-from app.services.token_service import TokenService
-from app.utils.security import create_access_token
+from app.api import speech_routes, test_routes
+from app.integrations.stt.contracts import TranscriptionResponse
+from app.integrations.pronunciation import AcousticService
+from app.domain.assessment import AssessmentService
+from app.integrations.audio import AudioPreprocessor
+from app.domain.scoring import ScoringService
+from app.domain.wallet import TokenService
+from app.domain.security import create_access_token
 
 engine = create_engine(
     "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -268,7 +268,7 @@ class GuestTestFlowTests(DBTestCase):
         self._start(_guest_auth())
         db = self.db()
         try:
-            from app.models.sqlalchemy_models import GuestTrial
+            from app.infra.db.models import GuestTrial
             trial = db.query(GuestTrial).filter(GuestTrial.guest_id == GUEST_FP).one()
             self.assertEqual(trial.test_count, 1)
         finally:
@@ -395,7 +395,7 @@ class SocialRewardTests(DBTestCase):
 
 class ExplainNormalisationTests(unittest.IsolatedAsyncioTestCase):
     async def test_model_output_is_trimmed_and_filtered(self):
-        from app.services.llm_service import LLMService
+        from app.domain.linguistic import LLMService
         service = LLMService()
         raw = {"detailed_explanation": "  Giải thích  ", "examples": ["A", "", "B"]}
         with mock.patch.object(service, "_generate_json", mock.AsyncMock(return_value=raw)):
@@ -403,7 +403,7 @@ class ExplainNormalisationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, {"detailed_explanation": "Giải thích", "examples": ["A", "B"]})
 
     async def test_empty_explanation_is_treated_as_failure(self):
-        from app.services.llm_service import LLMService
+        from app.domain.linguistic import LLMService
         service = LLMService()
         with mock.patch.object(service, "_generate_json", mock.AsyncMock(return_value={"detailed_explanation": " "})):
             with self.assertRaises(ValueError):

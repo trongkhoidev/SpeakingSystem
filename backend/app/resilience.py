@@ -91,6 +91,6 @@ class ResilientCall:
             circuit.slots.release()
 
 
-from app.core.config import settings
+from app.infra.config import settings
 
 external_call = ResilientCall(settings.PROVIDER_CONCURRENCY, settings.PROVIDER_QUEUE_TIMEOUT_SECONDS)
