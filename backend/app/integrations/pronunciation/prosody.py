@@ -75,3 +75,43 @@ def measure(words, pitch, config, vowels=None, stress=None, reduction=None):
     return weighted(scores, config["prosody_weights"]), {
         "npvi": rhythm, "pitch_sd": sd, "reduction_ratio": reduction, "scores": scores,
     }, errors, ["Monotone"] if sd is not None and sd < config["monotone"] else []
+
+
+def stress_features(aligned, pitch, intensity, config):
+    from collections import defaultdict
+
+    durations = defaultdict(list)
+    by_stress = defaultdict(list)
+    for _, _, vowels in aligned:
+        for phone, start, end in vowels:
+            durations[phone[:-1]].append(end - start)
+            by_stress[phone[-1]].append(end - start)
+    reduction = (float(np.mean(by_stress["1"]) / np.mean(by_stress["0"]))
+                 if by_stress["1"] and by_stress["0"] else None)
+    scores, errors = {}, []
+    for index, word, vowels in aligned:
+        primary = [k for k, (phone, _, _) in enumerate(vowels) if phone.endswith("1")]
+        if len(vowels) < 2 or len(primary) != 1:
+            continue
+        prominence = np.zeros(len(vowels))
+        ratios = []
+        for phone, start, end in vowels:
+            observations = durations[phone[:-1]]
+            ratios.append(np.log((end - start) / np.mean(observations))
+                          if len(observations) >= config["duration_observations"] else 0)
+        features = [ratios, [mean_over(intensity, a, b) for _, a, b in vowels],
+                    [mean_over(pitch, a, b) for _, a, b in vowels]]
+        usable = [np.asarray(feature, dtype=float) for feature in features if None not in feature]
+        if len(usable) < 2 and not any(np.std(feature) > 0 for feature in usable):
+            continue
+        for feature in usable:
+            if feature.std() > 0:
+                prominence += (feature - feature.mean()) / feature.std()
+        probabilities = np.exp(prominence - prominence.max())
+        target = primary[0]
+        score = float(100 * probabilities[target] / probabilities.sum())
+        scores[index] = score
+        heard = int(prominence.argmax())
+        if heard != target and score < config["stress_error"]:
+            errors.append(dict(word=word, expected_syllable=target + 1, heard_syllable=heard + 1))
+    return scores, errors, reduction

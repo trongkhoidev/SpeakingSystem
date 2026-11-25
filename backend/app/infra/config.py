@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     GROQ_API_KEY: Optional[str] = os.getenv("GROQ_API_KEY")
     
     TRANSCRIPTION_PROVIDER: str = "openai"
+    PHONEME_MODEL_DIR: str = "models/phoneme"
+    PRONUNCIATION_EVALUATOR: str = "auto"
     ASSESSMENT_CONCURRENCY: int = 25
     ASSESSMENT_QUEUE_TIMEOUT_SECONDS: float = 5
     ASSESSMENT_TIMEOUT_SECONDS: float = 120

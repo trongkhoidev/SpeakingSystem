@@ -84,3 +84,21 @@ class DiagnosticEvaluator:
 
 # Historical Python import name retained for callers of the diagnostic adapter.
 AcousticService = DiagnosticEvaluator
+
+
+def create_evaluator():
+    from logging import getLogger
+    from pathlib import Path
+
+    from app.infra.config import settings
+
+    if settings.PRONUNCIATION_EVALUATOR == "diagnostic":
+        return DiagnosticEvaluator()
+    directory = (Path(__file__).resolve().parents[3] / settings.PHONEME_MODEL_DIR).resolve()
+    if not all((directory / file).is_file() for file in ("model.onnx", "vocab.json")):
+        getLogger(__name__).warning("Phoneme ONNX model or vocabulary missing in %s; using diagnostic evaluator", directory)
+        return DiagnosticEvaluator()
+
+    from .evaluator import GopEvaluator
+
+    return GopEvaluator(directory)

@@ -17,7 +17,7 @@ from app.infra.assessment_metrics import AssessmentMetrics, current_metrics, stt
 from app.infra.config import settings
 from app.infra.observability import request_id
 from app.integrations.audio import AudioPreprocessor
-from app.integrations.pronunciation import DiagnosticEvaluator, PronunciationEvaluator
+from app.integrations.pronunciation import PronunciationEvaluator, create_evaluator
 from app.integrations.storage import BlobService
 from app.integrations.stt import create_transcriber
 from app.integrations.stt.contracts import Transcriber
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 class AssessmentService:
     def __init__(self, transcriber: Transcriber | None = None, pronunciation: PronunciationEvaluator | None = None):
         self._transcriber = transcriber
-        self.pronunciation = pronunciation or DiagnosticEvaluator()
+        self.pronunciation = pronunciation or create_evaluator()
         self.llm_service = LLMService()
         self.scoring_service = ScoringService()
         self.gatekeeper_service = GatekeeperService()
@@ -115,7 +115,7 @@ class AssessmentService:
             )
 
         with metrics.stage("pronunciation"):
-            diagnostic = self.pronunciation.assess(transcription, duration)
+            diagnostic = await asyncio.to_thread(self.pronunciation.assess, transcription, duration, audio=processed)
         answer_id = uuid.uuid4()
         name = f"{uuid.uuid4().hex}/{answer_id}.wav"
         upload = asyncio.create_task(self.blob_service.store(processed, name)) if persist_audio else None
