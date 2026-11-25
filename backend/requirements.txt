@@ -39,3 +39,5 @@ python-json-logger>=2.0.0
 numpy>=2.0.0
 scipy>=1.13.0
 python-dateutil>=2.8.2
+praat-parselmouth>=0.4.6
+cmudict>=1.0.0

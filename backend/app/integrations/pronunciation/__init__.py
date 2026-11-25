@@ -13,12 +13,14 @@ from app.integrations.stt.contracts import TranscriptionResponse
 
 
 class PronunciationEvaluator(Protocol):
-    def assess(self, transcription: TranscriptionResponse, fallback_duration: float): ...
+    def assess(self, transcription: TranscriptionResponse, fallback_duration: float,
+               audio: bytes | None = None, reference_text: str | None = None): ...
 
 
 class DiagnosticEvaluator:
     @staticmethod
-    def assess(transcription, fallback_duration: float):
+    def assess(transcription, fallback_duration: float,
+               audio: bytes | None = None, reference_text: str | None = None):
         words = transcription.words or []
         duration = transcription.duration or fallback_duration
         evidence_available = bool(words and transcription.confidence > 0)
