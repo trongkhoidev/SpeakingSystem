@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import { OverallBandBadge } from './OverallBandBadge';
 import { WordChips } from './WordChips';
 import { AzureDashboard } from './AzureDashboard';
 import { ReasoningCards } from './ReasoningCards';
 import { ModelAnswer } from './ModelAnswer';
 import { AudioPlayer } from '../audio/AudioPlayer';
 import { Check, ArrowRight, Share2, Download } from 'lucide-react';
-import { Button } from '../ui/Button';
 import { cn } from '../../lib/utils';
 
 interface AssessmentResult {
@@ -20,7 +18,7 @@ interface AssessmentResult {
     FC: number;
     LR: number;
     GRA: number;
-    PRON: number;
+    PRON: number | null;
   };
   color_coded_transcript: any[];
   is_relevant?: boolean;
@@ -150,7 +148,7 @@ export function FeedbackPanel({ result, onNext }: FeedbackPanelProps) {
           <div className="p-8 rounded-[2rem] bg-[#EEF0FD]/50 border border-[#4361EE]/10 shadow-sm space-y-6">
             <h4 className="text-[#4361EE] font-bold tracking-widest text-[11px] uppercase">Mục tiêu cải thiện</h4>
             <ul className="space-y-4">
-              {result.band_scores.PRON < 7.0 && (
+              {result.band_scores.PRON != null && result.band_scores.PRON < 7.0 && (
                 <li className="flex items-start gap-3">
                   <div className="mt-1 p-0.5 rounded-full bg-[#4361EE]/10">
                     <Check className="w-3.5 h-3.5 text-[#4361EE]" />

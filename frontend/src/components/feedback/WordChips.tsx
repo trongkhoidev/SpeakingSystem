@@ -11,7 +11,7 @@ import {
 
 interface Token {
   word: string;
-  color: 'green' | 'orange' | 'red';
+  color: 'green' | 'amber' | 'orange' | 'red' | 'neutral';  // backend sends amber/red/green; neutral = no evidence
   error?: string;
   phonemes?: {
     phoneme: string;
@@ -80,12 +80,13 @@ export function WordChips({ tokens }: WordChipsProps) {
                 className={cn(
                   "px-4 py-2 rounded-xl text-lg md:text-xl font-bold transition-colors group/token relative inline-flex items-center gap-2",
                   token.color === 'green' ? "text-emerald-400 hover:bg-emerald-500/10" : 
-                  token.color === 'orange' ? "text-amber-400 hover:bg-amber-500/10" : 
+                  token.color === 'amber' || token.color === 'orange' ? "text-amber-400 hover:bg-amber-500/10" : 
+                  token.color === 'neutral' ? "text-white/70 hover:bg-white/5" :
                   "text-rose-400 hover:bg-rose-500/10"
                 )}
               >
                 {token.word}
-                {token.color !== 'green' && (
+                {token.color !== 'green' && token.color !== 'neutral' && (
                   <AlertCircle className="w-3.5 h-3.5 opacity-0 group-hover/token:opacity-40 transition-opacity" />
                 )}
               </motion.button>

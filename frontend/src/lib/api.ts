@@ -66,4 +66,10 @@ api.interceptors.response.use(
   }
 );
 
+/** Human-readable message from a failed API call; falls back when the server gave none. */
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  const detail = (error as any)?.response?.data?.detail;
+  return typeof detail === 'string' && detail.trim() ? detail : fallback;
+}
+
 export default api;

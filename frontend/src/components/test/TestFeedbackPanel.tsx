@@ -5,7 +5,6 @@ import {
   Sparkles, 
   CheckCircle2, 
   Play, 
-  Volume2
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -19,7 +18,6 @@ interface TestFeedbackPanelProps {
 
 export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
   feedback,
-  questionText,
   audioUrl,
   className,
   footer

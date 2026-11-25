@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
   FileText, Plus, Pencil, Trash2, ChevronDown, ChevronUp,
-  Check, X, Tag, Clock, BarChart3, Eye, EyeOff, Search, Filter
+  Check, Eye, EyeOff, Search
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';
@@ -524,6 +524,13 @@ export function ExamSetManagementPage() {
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                       <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleToggleActive(es); }}
+                          className="btn-action"
+                          title={es.is_active ? 'Ẩn bộ đề' : 'Hiện bộ đề'}
+                        >
+                          {es.is_active ? <Eye size={14} /> : <EyeOff size={14} />}
+                        </button>
                         <button onClick={(e) => { e.stopPropagation(); startEdit(es); }} className="btn-action"><Pencil size={14} /></button>
                         <button onClick={(e) => { e.stopPropagation(); handleDelete(es.id); }} className="btn-action" style={{ color: '#EF4444' }}><Trash2 size={14} /></button>
                       </div>

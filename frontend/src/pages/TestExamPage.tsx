@@ -97,7 +97,7 @@ export function TestExamPage() {
   }, [activeSession, sessionId, navigate]);
 
 
-  const fetchHistory = async () => {
+  const fetchHistory = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api.get('/test/history');
@@ -107,7 +107,7 @@ export function TestExamPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   const fetchExamSets = useCallback(async () => {
     setLoadingExamSets(true);
@@ -125,7 +125,7 @@ export function TestExamPage() {
   useEffect(() => {
     fetchHistory();
     fetchExamSets();
-  }, [fetchExamSets]);
+  }, [fetchExamSets, fetchHistory]);
 
   const startTest = async (config: any) => {
     if (isStartingTest) return;

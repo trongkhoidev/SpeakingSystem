@@ -9,6 +9,8 @@ import {
   ArrowRightCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
+import { apiErrorMessage } from '@/lib/api';
 import { Button } from '../shared/Button';
 
 interface ReasoningCardsProps {
@@ -86,7 +88,7 @@ export function ReasoningCards({ answerId, transcript, feedback }: ReasoningCard
       
       setDetails(prev => ({ ...prev, [criterionId]: response.data }));
     } catch (error) {
-      console.error("Explain more failed:", error);
+      toast.error(apiErrorMessage(error, 'Không thể giải thích lúc này. Vui lòng thử lại.'));
     } finally {
       setExplaining(null);
     }

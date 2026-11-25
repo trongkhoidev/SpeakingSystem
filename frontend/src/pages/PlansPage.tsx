@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import api from '@/lib/api';
+import api, { apiErrorMessage } from '@/lib/api';
 import { 
   Check, Zap, Star, ShieldCheck, CreditCard, 
   ArrowRight, Info, Gift, Facebook, Twitter, 
@@ -80,8 +80,7 @@ export function PlansPage() {
     if (!selectedPlan || !transferRef) return;
     setIsSubmitting(true);
     try {
-      const totalPrice = calculatePrice(selectedPlan);
-      const res = await api.post(`/billing/subscribe/${selectedPlan.code}`, null, {
+      await api.post(`/billing/subscribe/${selectedPlan.code}`, null, {
         params: { 
           transfer_ref: transferRef, 
           note: `${DURATIONS[billingCycle].label} Plan - QR Payment`,
@@ -92,7 +91,7 @@ export function PlansPage() {
       setCheckoutStep(3);
       await loadData();
     } catch (e) {
-      toast.error('Gửi yêu cầu thất bại. Vui lòng thử lại.');
+      toast.error(apiErrorMessage(e, 'Gửi yêu cầu thất bại. Vui lòng thử lại.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -121,7 +120,7 @@ export function PlansPage() {
       toast.success(`Đang mở ${platform}... 💎 sẽ được cộng sau khi bạn follow!`);
       await loadData();
     } catch (e) {
-      toast.error('Yêu cầu không hợp lệ hoặc đã được nhận.');
+      toast.error(apiErrorMessage(e, 'Yêu cầu không hợp lệ hoặc đã được nhận.'));
     }
   };
 
@@ -226,6 +225,7 @@ export function PlansPage() {
                 <Gift size={18} />
                 Nhận 💎 hằng ngày
               </button>
+              {usage.social_reward_enabled && (
               <div className="flex gap-2">
                 <button 
                   onClick={() => rewardFollow('facebook')} 
@@ -250,6 +250,7 @@ export function PlansPage() {
                   <Twitter size={20} fill={usage.x_rewarded ? 'currentColor' : 'none'} />
                 </button>
               </div>
+              )}
             </div>
           </div>
         </motion.div>

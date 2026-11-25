@@ -1,4 +1,3 @@
-import React from 'react';
 import { BarChart3 } from 'lucide-react';
 
 interface PartProgress {
@@ -19,7 +18,7 @@ const PART_COLORS: Record<number, string> = {
   2: '#22A06B',
 };
 
-export function ForecastProgress({ progress, isLoading = false }: ForecastProgressProps) {
+export function ForecastProgress({ progress }: ForecastProgressProps) {
   return (
     <div className="card p-5 flex flex-col gap-4 h-full hover-lift">
       <div className="flex items-center justify-between">

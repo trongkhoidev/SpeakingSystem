@@ -5,8 +5,6 @@ import {
   Diamond, 
   Settings,
   ShieldCheck,
-  TrendingUp,
-  Star,
   FileText
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth-context';
@@ -21,7 +19,7 @@ const ADMIN_NAV_ITEMS = [
   { to: '/admin/exam-sets',label: 'Quản lý bộ đề',     icon: FileText,        end: false },
 ];
 
-export function AdminSidebar({ isCollapsed, onToggle }: { isCollapsed: boolean, onToggle: () => void }) {
+export function AdminSidebar({ isCollapsed }: { isCollapsed: boolean, onToggle: () => void }) {
   const { user } = useAuth() as any;
   const [stats, setStats] = useState<any>(null);
 

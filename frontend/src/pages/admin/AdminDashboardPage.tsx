@@ -12,8 +12,6 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { 
-  LineChart, 
-  Line, 
   XAxis, 
   YAxis, 
   CartesianGrid, 
@@ -21,8 +19,6 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
-  BarChart,
-  Bar,
   Legend
 } from 'recharts';
 import api from '../../lib/api';

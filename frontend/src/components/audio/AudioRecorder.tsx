@@ -24,7 +24,6 @@ export function AudioRecorder({
     duration,
     isError,
     volume,
-    transcript,
     startRecording,
     stopRecording,
     formatDuration

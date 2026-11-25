@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { TrendingUp, ChevronDown, Lightbulb } from 'lucide-react';
 
 interface BandEstimateProps {
@@ -8,7 +8,7 @@ interface BandEstimateProps {
   isLoading?: boolean;
 }
 
-export function BandEstimate({ currentBand, change = 0, tips, isLoading = false }: BandEstimateProps) {
+export function BandEstimate({ currentBand, change = 0, tips }: BandEstimateProps) {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (

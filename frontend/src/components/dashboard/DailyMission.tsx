@@ -1,4 +1,3 @@
-import React from 'react';
 import { CheckCircle2, Zap } from 'lucide-react';
 
 interface DailyMissionProps {
@@ -7,7 +6,7 @@ interface DailyMissionProps {
   isLoading?: boolean;
 }
 
-export function DailyMission({ completedQuestions, totalQuestions, isLoading = false }: DailyMissionProps) {
+export function DailyMission({ completedQuestions, totalQuestions }: DailyMissionProps) {
   const percentage = totalQuestions > 0 ? Math.round((completedQuestions / totalQuestions) * 100) : 0;
   const remaining  = Math.max(0, totalQuestions - completedQuestions);
   const isComplete = remaining === 0;

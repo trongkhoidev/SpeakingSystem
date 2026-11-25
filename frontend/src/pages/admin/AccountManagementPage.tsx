@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Users,
   Clock,
   Search,
-  Filter,
-  CheckCircle2,
   XCircle,
   Eye,
   Shield,
@@ -16,7 +14,6 @@ import {
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';
-import { UserDetailModal } from '../../components/admin/UserDetailModal';
 
 type TabType = 'all' | 'pending';
 
@@ -29,12 +26,8 @@ export function AccountManagementPage() {
   const [filterRole, setFilterRole] = useState('all');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
-  useEffect(() => {
-    setSelectedUserId(null);
-    fetchData();
-  }, [activeTab]);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       setLoading(true);
       if (activeTab === 'all') {
@@ -50,7 +43,12 @@ export function AccountManagementPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeTab]);
+
+  useEffect(() => {
+    setSelectedUserId(null);
+    fetchData();
+  }, [fetchData]);
 
   const handleApprove = async (id: string) => {
     try {
@@ -413,11 +411,8 @@ function UserDetailPanel({ userId, onClose, onUpdate, activeTab, pendingRequest 
   const [data, setData] = useState<any>(null);
   const [updating, setUpdating] = useState(false);
 
-  useEffect(() => {
-    fetchUserDetail();
-  }, [userId]);
 
-  const fetchUserDetail = async () => {
+  const fetchUserDetail = useCallback(async () => {
     try {
       setLoading(true);
       const res = await api.get(`/admin/users/${userId}/detail`);
@@ -428,7 +423,11 @@ function UserDetailPanel({ userId, onClose, onUpdate, activeTab, pendingRequest 
     } finally {
       setLoading(false);
     }
-  };
+  }, [userId, onClose]);
+
+  useEffect(() => {
+    fetchUserDetail();
+  }, [fetchUserDetail]);
 
   const handleUpdateStatus = async (newStatus: string) => {
     try {
@@ -472,7 +471,7 @@ function UserDetailPanel({ userId, onClose, onUpdate, activeTab, pendingRequest 
               <Clock size={16} />
               <span style={{ fontSize: 13, fontWeight: 800 }}>Yêu cầu nạp Token</span>
             </div>
-            <div style={{ spaceY: 8 }}>
+            <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                 <span style={{ color: '#9A3412' }}>Email người dùng:</span>
                 <span style={{ fontWeight: 800, color: '#1A1D2B' }}>{pendingRequest.user_email || 'N/A'}</span>

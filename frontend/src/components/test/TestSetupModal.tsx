@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Modal } from '../shared/Modal';
-import { Button } from '../ui/Button';
 import { 
   Users, 
   Settings2, 

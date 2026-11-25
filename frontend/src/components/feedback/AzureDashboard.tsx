@@ -12,18 +12,18 @@ import {
 
 interface AzureDashboardProps {
   results: {
-    accuracy_score: number;
-    fluency_score: number;
-    prosody_score: number;
+    accuracy_score: number | null;
+    fluency_score: number | null;
+    prosody_score: number | null;
     completeness_score: number;
-    pronunciation_score: number;
+    pronunciation_score: number | null;
     diagnostic_only?: boolean;
   };
   bandScores: {
     FC: number;
     LR: number;
     GRA: number;
-    PRON: number;
+    PRON: number | null;
   };
 }
 
@@ -59,7 +59,7 @@ export function AzureDashboard({ results, bandScores }: AzureDashboardProps) {
               <div className="p-2 rounded-xl bg-white/10">
                 <m.icon className={cn("w-5 h-5", m.text)} />
               </div>
-              <div className={cn("text-2xl font-black", m.text)}>{m.score.toFixed(1)}</div>
+              <div className={cn("text-2xl font-black", m.text)}>{m.score == null ? 'N/A' : m.score.toFixed(1)}</div>
             </div>
             <div className="text-[10px] font-black uppercase tracking-widest text-white/50">{m.label}</div>
           </div>
@@ -73,7 +73,7 @@ export function AzureDashboard({ results, bandScores }: AzureDashboardProps) {
             <span className="w-8 h-[1px] bg-white/20" />
             Speech diagnostics
           </div>
-          <span className="text-xl font-black text-white/80 drop-shadow-sm">{results.pronunciation_score.toFixed(0)}%</span>
+          <span className="text-xl font-black text-white/80 drop-shadow-sm">{results.pronunciation_score == null ? 'N/A' : `${results.pronunciation_score.toFixed(0)}%`}</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-10">
@@ -84,12 +84,12 @@ export function AzureDashboard({ results, bandScores }: AzureDashboardProps) {
                   <m.icon className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity" />
                   <span>{m.label}</span>
                 </div>
-                <span className="text-white font-black">{m.value.toFixed(0)}%</span>
+                <span className="text-white font-black">{m.value == null ? 'N/A' : `${m.value.toFixed(0)}%`}</span>
               </div>
               <div className="h-2.5 w-full bg-white/5 rounded-full overflow-hidden p-0.5 border border-white/5">
                 <div 
                   className={cn("h-full rounded-full transition-all duration-1000 ease-out shadow-sm", m.barColor)} 
-                  style={{ width: `${m.value}%` }} 
+                  style={{ width: `${m.value ?? 0}%` }} 
                 />
               </div>
             </div>

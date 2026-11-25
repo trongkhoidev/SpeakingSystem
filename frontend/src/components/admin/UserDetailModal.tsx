@@ -1,15 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { 
   X, 
   Mail, 
-  Calendar, 
   Shield, 
   Wallet, 
   BarChart3, 
   History,
   Ban,
   UserCheck,
-  UserPlus
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';
@@ -25,11 +23,8 @@ export function UserDetailModal({ userId, onClose, onUpdate }: UserDetailModalPr
   const [data, setData] = useState<any>(null);
   const [updating, setUpdating] = useState(false);
 
-  useEffect(() => {
-    fetchUserDetail();
-  }, [userId]);
 
-  const fetchUserDetail = async () => {
+  const fetchUserDetail = useCallback(async () => {
     try {
       setLoading(true);
       const res = await api.get(`/admin/users/${userId}/detail`);
@@ -40,7 +35,11 @@ export function UserDetailModal({ userId, onClose, onUpdate }: UserDetailModalPr
     } finally {
       setLoading(false);
     }
-  };
+  }, [userId, onClose]);
+
+  useEffect(() => {
+    fetchUserDetail();
+  }, [fetchUserDetail]);
 
   const handleUpdateStatus = async (newStatus: string) => {
     try {
@@ -96,7 +95,7 @@ export function UserDetailModal({ userId, onClose, onUpdate }: UserDetailModalPr
         </div>
 
         {/* Scrollable Content */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: 24, spaceY: 24 }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: 24 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24 }}>
             
             {/* Left Column: Stats & Plan */}
