@@ -1,3 +1,5 @@
+import { WordChips } from '@/components/feedback/WordChips';
+import type { LegacyTranscriptWord, SpeechEvidence, TranscriptWord } from '@/lib/assessment';
 import React from 'react';
 import { 
   AlertCircle, 
@@ -9,7 +11,24 @@ import {
 import { cn } from '../../lib/utils';
 
 interface TestFeedbackPanelProps {
-  feedback: any;
+  feedback: {
+    is_relevant?: boolean;
+    relevance_score?: number;
+    student_transcript?: string;
+    color_coded_transcript?: (TranscriptWord | LegacyTranscriptWord)[] | null;
+    speech_evidence?: SpeechEvidence | null;
+    azure_pronunciation?: SpeechEvidence | null;
+    content_errors?: string;
+    thought_process?: string;
+    overall_band?: number;
+    feedback_json?: any;
+    upgrader?: {
+      target_band?: number;
+      improved_sample_answer?: string;
+      topic_vocabulary?: { phrase: string; meaning: string; usage?: string }[];
+    };
+    band_scores?: Record<string, number | null>;
+  };
   questionText: string;
   audioUrl?: string | null;
   className?: string;
@@ -25,6 +44,7 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
   if (!feedback) return null;
 
   const isRelevant = feedback.is_relevant !== false;
+  const evidence = feedback.speech_evidence ?? feedback.azure_pronunciation;
 
   return (
     <div className={cn("w-full flex flex-col gap-8 animate-in fade-in zoom-in-95 duration-500 text-left", className)}>
@@ -66,24 +86,8 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
             </div>
 
             <div className="p-6 bg-slate-50/50 rounded-3xl flex flex-wrap gap-x-2 gap-y-2 mb-8">
-              {feedback.color_coded_transcript ? (
-                feedback.color_coded_transcript.map((word: any, i: number) => (
-                  <div key={i} className="flex flex-col items-center min-w-[40px] py-1">
-                    <span
-                      className={cn(
-                        "text-[18px] font-bold transition-all",
-                        word.color === 'green' ? "text-emerald-600" :
-                          word.color === 'red' ? "text-rose-600 underline decoration-2" :
-                            "text-amber-600"
-                      )}
-                    >
-                      {word.word}
-                    </span>
-                    <span className="text-[10px] font-medium text-slate-400 font-mono mt-1 tracking-tighter">
-                      {word.phonemes?.map((p: any) => p.phoneme).join('') || '...'}
-                    </span>
-                  </div>
-                ))
+              {feedback.color_coded_transcript?.length ? (
+                <WordChips tokens={feedback.color_coded_transcript} compact />
               ) : (
                 <p className="text-[16px] text-slate-700 font-medium leading-relaxed italic opacity-50">
                   {feedback.student_transcript || 'Không có bản ghi nhận diện nào.'}
@@ -93,16 +97,16 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
 
             <div className="grid grid-cols-3 gap-6 bg-slate-50 p-6 rounded-3xl">
               {[
-                { label: 'ASR clarity*', val: feedback.azure_pronunciation?.accuracy_score, color: 'emerald' },
-                { label: 'Timing proxy*', val: feedback.azure_pronunciation?.fluency_score, color: 'blue' },
-                { label: 'Prosody proxy*', val: feedback.azure_pronunciation?.prosody_score, color: 'purple' }
+                { label: 'ASR clarity*', val: evidence?.accuracy_score, color: 'emerald' },
+                { label: 'Timing proxy*', val: evidence?.fluency_score, color: 'blue' },
+                { label: 'Prosody proxy*', val: evidence?.prosody_score, color: 'purple' }
               ].map(m => (
                 <div key={m.label} className="text-center">
                   <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">{m.label}</p>
                   <p className={cn("text-[20px] font-black", 
                     m.color === 'emerald' ? "text-emerald-600" : 
                     m.color === 'blue' ? "text-blue-600" : "text-purple-600"
-                  )}>{Math.round(m.val ?? 0)}%</p>
+                  )}>{m.val == null ? 'N/A' : `${Math.round(m.val)}%`}</p>
                   <div className="w-full h-1.5 bg-white rounded-full mt-2 overflow-hidden">
                     <div 
                       className={cn("h-full transition-all duration-1000", 
@@ -115,7 +119,7 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
                 </div>
               ))}
             </div>
-            {feedback.azure_pronunciation?.diagnostic_only && (
+            {evidence?.diagnostic_only && (
               <p className="text-xs text-amber-700">
                 * Chỉ số chẩn đoán, không phải điểm phát âm phoneme chính thức.
               </p>
@@ -232,14 +236,14 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
           </div>
 
           <div className="space-y-8">
-            {feedback.upgrader.topic_vocabulary?.length > 0 && (
+            {Boolean(feedback.upgrader.topic_vocabulary?.length) && (
               <div className="space-y-4">
                 <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                   <div className="w-2 h-2 bg-blue-600 rounded-full" />
                   Từ vựng chủ đề (Topic Vocabulary):
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {feedback.upgrader.topic_vocabulary.map((v: any, i: number) => (
+                  {feedback.upgrader.topic_vocabulary?.map((v, i) => (
                     <div key={i} className="bg-white/80 p-5 rounded-2xl hover:bg-white transition-all border border-slate-100 group hover:shadow-md">
                       <p className="text-[15px] font-black text-slate-900 mb-1 group-hover:text-blue-600 transition-colors">{v.phrase}</p>
                       <p className="text-[13px] text-slate-600 font-bold">{v.meaning}</p>

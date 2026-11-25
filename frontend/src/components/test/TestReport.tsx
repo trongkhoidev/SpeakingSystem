@@ -1,3 +1,4 @@
+import type { LegacyTranscriptWord, SpeechEvidence, TranscriptWord } from '@/lib/assessment';
 import { 
   Award, 
   Calendar, 
@@ -21,8 +22,9 @@ interface QuestionResult {
   pron_band: number | null;
   student_transcript: string;
   audio_url: string | null;
-  word_details: any;
-  azure_pronunciation: any;
+  word_details: (TranscriptWord | LegacyTranscriptWord)[] | null;
+  azure_pronunciation: SpeechEvidence;
+  speech_evidence?: SpeechEvidence | null;
   feedback_json: any;
   thought_process?: string;
   content_errors?: string;

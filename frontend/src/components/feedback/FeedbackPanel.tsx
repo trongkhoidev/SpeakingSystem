@@ -1,6 +1,7 @@
+import type { SpeechEvidence, TranscriptWord, LegacyTranscriptWord } from '@/lib/assessment';
 import { useState } from 'react';
 import { WordChips } from './WordChips';
-import { AzureDashboard } from './AzureDashboard';
+import { SpeechEvidencePanel } from './SpeechEvidencePanel';
 import { ReasoningCards } from './ReasoningCards';
 import { ModelAnswer } from './ModelAnswer';
 import { AudioPlayer } from '../audio/AudioPlayer';
@@ -12,7 +13,8 @@ interface AssessmentResult {
   overall_band: number;
   student_transcript: string;
   audio_url?: string;
-  azure_pronunciation: any;
+  azure_pronunciation: SpeechEvidence;
+  speech_evidence?: SpeechEvidence | null;
   feedback_json: any;
   band_scores: {
     FC: number;
@@ -20,7 +22,7 @@ interface AssessmentResult {
     GRA: number;
     PRON: number | null;
   };
-  color_coded_transcript: any[];
+  color_coded_transcript: (TranscriptWord | LegacyTranscriptWord)[];
   is_relevant?: boolean;
   relevance_score?: number;
 }
@@ -117,7 +119,7 @@ export function FeedbackPanel({ result, onNext }: FeedbackPanelProps) {
           <div className="animate-in fade-in duration-500">
             {activeTab === 'overview' && (
               <div className="space-y-6">
-                <AzureDashboard results={result.azure_pronunciation} bandScores={result.band_scores} />
+                <SpeechEvidencePanel results={result.speech_evidence ?? result.azure_pronunciation} bandScores={result.band_scores} />
                 <ReasoningCards 
                   answerId={result.id}
                   transcript={result.student_transcript}

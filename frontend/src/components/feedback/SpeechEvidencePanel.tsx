@@ -1,3 +1,4 @@
+import type { SpeechEvidence } from '@/lib/assessment';
 import { cn } from '@/lib/utils';
 import { 
   Check, 
@@ -10,15 +11,8 @@ import {
   GraduationCap 
 } from 'lucide-react';
 
-interface AzureDashboardProps {
-  results: {
-    accuracy_score: number | null;
-    fluency_score: number | null;
-    prosody_score: number | null;
-    completeness_score: number;
-    pronunciation_score: number | null;
-    diagnostic_only?: boolean;
-  };
+interface SpeechEvidencePanelProps {
+  results: SpeechEvidence;
   bandScores: {
     FC: number;
     LR: number;
@@ -27,7 +21,7 @@ interface AzureDashboardProps {
   };
 }
 
-export function AzureDashboard({ results, bandScores }: AzureDashboardProps) {
+export function SpeechEvidencePanel({ results, bandScores }: SpeechEvidencePanelProps) {
   const metrics = [
     { label: "Fluency & Coherence", score: bandScores.FC, icon: Wind, color: "from-blue-500/20 to-blue-400/5", border: "border-blue-500/30", text: "text-blue-400" },
     { label: "Lexical Resource", score: bandScores.LR, icon: BookOpen, color: "from-indigo-500/20 to-indigo-400/5", border: "border-indigo-500/30", text: "text-indigo-400" },

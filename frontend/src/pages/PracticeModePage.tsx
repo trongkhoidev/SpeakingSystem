@@ -20,6 +20,8 @@ import {
 import { TestFeedbackPanel } from '../components/test/TestFeedbackPanel';
 import api from '../lib/api';
 import { GoogleLoginButton } from '../components/auth/GoogleLoginButton';
+import { recordingFailure, submitRecording, type RecordingFailure } from '@/lib/assessment';
+import { AssessmentRetry } from '@/components/feedback/AssessmentRetry';
 import { AudioRecorder } from '../components/audio/AudioRecorder';
 import { WaveformVisualizer } from '../components/audio/WaveformVisualizer';
 import { AssessmentLoading } from '../components/feedback/AssessmentLoading';
@@ -92,6 +94,9 @@ export function PracticeModePage() {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessingAudio, setIsProcessingAudio] = useState(false);
+  const [failedRecording, setFailedRecording] = useState<{
+    key: string; questionId: string; form: FormData; failure: RecordingFailure;
+  } | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState('');
   const [showHistory, setShowHistory] = useState(false);
@@ -129,44 +134,39 @@ export function PracticeModePage() {
     }
   }, [view, fetchSessions, fetchCuratedTopics]);
 
-  const handleRecordingComplete = async (blob: Blob) => {
-    setIsRecording(false);
+  const assessRecording = async (form: FormData, key: string, questionId: string) => {
     setIsProcessingAudio(true);
-    const q = questions[activeIndex];
+    setFailedRecording(null);
     try {
-      const formData = new FormData();
-      formData.append('audio_file', blob, 'recording.webm');
-      formData.append('question_id', q.id);
-      formData.append('question_text', q.question_text);
-      if (user) {
-        formData.append('user_id', user.id);
-      }
-      formData.append('custom_question_id', q.id);
-
-      const response = await api.post('/speech/assess', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
-      setQuestions(prev => prev.map((item, idx) =>
-        idx === activeIndex
+      const response = await submitRecording('/speech/assess', form, key);
+      setQuestions(prev => prev.map(item =>
+        item.id === questionId
           ? { ...item, status: 'answered', feedback: response.data, overall_band: response.data.overall_band }
           : item
       ));
-      
-      // Refresh tokens in navbar real-time
       window.dispatchEvent(new CustomEvent('refresh-tokens'));
-      
       toast.success('Đánh giá hoàn tất!');
-    } catch (error: any) {
-      if (error.response?.status === 403 && user?.role === 'guest') {
+    } catch (error: unknown) {
+      const failure = recordingFailure(error);
+      if (user?.role === 'guest' && failure.message.includes('Guest trial quota')) {
         setIsLimitReached(true);
       } else {
-        const msg = error.response?.data?.detail || 'Đã có lỗi, vui lòng thử lại.';
-        toast.error('Lỗi đánh giá', { description: msg });
+        setFailedRecording({ key, questionId, form, failure });
       }
     } finally {
       setIsProcessingAudio(false);
     }
+  };
+
+  const handleRecordingComplete = (blob: Blob) => {
+    setIsRecording(false);
+    const question = questions[activeIndex];
+    const form = new FormData();
+    form.append('audio_file', blob, 'recording.webm');
+    form.append('question_id', question.id);
+    form.append('question_text', question.question_text);
+    form.append('custom_question_id', question.id);
+    void assessRecording(form, crypto.randomUUID(), question.id);
   };
 
   const [isLimitReached, setIsLimitReached] = useState(false);
@@ -554,6 +554,12 @@ export function PracticeModePage() {
                       />
                     </div>
 
+                    {failedRecording?.questionId === q.id && !isRecording && (
+                      <AssessmentRetry
+                        failure={failedRecording.failure}
+                        onRetry={() => void assessRecording(failedRecording.form, failedRecording.key, failedRecording.questionId)}
+                      />
+                    )}
                     <AnimatePresence>
                       {isRecording && liveTranscript && (
                         <div className="w-full max-w-lg px-6 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-center mt-4">

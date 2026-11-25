@@ -10,6 +10,8 @@ import { TestConfig } from './TestSetupModal';
 import { useTranscription } from '../../hooks/useTranscription';
 import { useMediaRecorder } from '../../hooks/useMediaRecorder';
 import api from '../../lib/api';
+import { recordingFailure, submitRecording, type RecordingFailure } from '@/lib/assessment';
+import { AssessmentRetry } from '@/components/feedback/AssessmentRetry';
 import { motion } from 'framer-motion';
 import { ProfessionalModals } from '../shared/ProfessionalModals';
 
@@ -57,6 +59,12 @@ function parseCueCard(q: Question) {
   return null;
 }
 
+interface ExamRecording {
+  key: string;
+  form: FormData;
+  questionNumber: number;
+}
+
 export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps) {
   const [idx, setIdx] = useState(0);
   const [testState, setTestState] = useState<TestState>('READING_QUESTION');
@@ -64,6 +72,7 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
   const [isLowTime, setIsLowTime] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [pendingAssessments, setPendingAssessments] = useState(0);
+  const [failedAssessments, setFailedAssessments] = useState<(ExamRecording & { failure: RecordingFailure })[]>([]);
   const [extendCount, setExtendCount] = useState(0); // Max 2 extends per question
 
   const countdownRef = useRef<any>(null);
@@ -73,6 +82,18 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
   const cueCard = currentQuestion ? parseCueCard(currentQuestion) : null;
 
   const { interimTranscript, finalTranscript, startTranscribing, stopTranscribing, resetTranscript } = useTranscription();
+
+  const assessRecording = useCallback(async (recording: ExamRecording) => {
+    setPendingAssessments(prev => prev + 1);
+    setFailedAssessments(prev => prev.filter(item => item.key !== recording.key));
+    try {
+      await submitRecording(`/test/${sessionId}/answer`, recording.form, recording.key);
+    } catch (error: unknown) {
+      setFailedAssessments(prev => [...prev, { ...recording, failure: recordingFailure(error) }]);
+    } finally {
+      setPendingAssessments(prev => prev - 1);
+    }
+  }, [sessionId]);
 
   // ── Recording hook — directly controlled ──
   const handleRecordingDone = useCallback((blob: Blob) => {
@@ -86,10 +107,7 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
     formData.append('question_text', q.question_text);
     formData.append('part_number', String(q.part));
 
-    setPendingAssessments(prev => prev + 1);
-    api.post(`/test/${sessionId}/answer`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    }).finally(() => setPendingAssessments(prev => prev - 1));
+    void assessRecording({ key: crypto.randomUUID(), form: formData, questionNumber: idx + 1 });
 
     // Transition
     setTestState('NEXT_TRANSITION');
@@ -102,7 +120,7 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
         setTestState('ANALYZING');
       }
     }, 1500);
-  }, [idx, questions, sessionId, stopTranscribing, resetTranscript]);
+  }, [idx, questions, assessRecording, stopTranscribing, resetTranscript]);
 
   const {
     isRecording, duration, isError, volume,
@@ -226,14 +244,14 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
 
   // ── Finalize ──
   useEffect(() => {
-    if (testState === 'ANALYZING' && pendingAssessments === 0) {
+    if (testState === 'ANALYZING' && pendingAssessments === 0 && failedAssessments.length === 0) {
       const fin = async () => {
         try { await api.post(`/test/${sessionId}/complete`); } catch {}
         onComplete();
       };
       fin();
     }
-  }, [testState, pendingAssessments, sessionId, onComplete]);
+  }, [testState, pendingAssessments, failedAssessments.length, sessionId, onComplete]);
 
   // ── Keyboard shortcuts ──
   useEffect(() => {
@@ -493,7 +511,26 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
         )}
 
         {/* ANALYZING */}
-        {testState === 'ANALYZING' && (
+        {testState === 'ANALYZING' && failedAssessments.length > 0 && (
+          <div className="mx-auto max-w-lg space-y-3 text-left">
+            {failedAssessments.map(recording => (
+              <div key={recording.key} className="space-y-1">
+                <p className="text-sm font-semibold text-slate-700">Câu {recording.questionNumber}</p>
+                <AssessmentRetry failure={recording.failure} onRetry={() => void assessRecording(recording)} />
+              </div>
+            ))}
+            {pendingAssessments === 0 && (
+              <button
+                type="button"
+                className="px-2 py-1 text-sm font-semibold text-slate-600 underline"
+                onClick={() => setFailedAssessments([])}
+              >
+                Hoàn tất với các câu đã chấm
+              </button>
+            )}
+          </div>
+        )}
+        {testState === 'ANALYZING' && failedAssessments.length === 0 && (
           <div style={{ textAlign: 'center' }}>
             <div style={{ width: 88, height: 88, borderRadius: 24, background: '#EEF0FD', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px', position: 'relative' }}>
               <Sparkles style={{ width: 40, height: 40, color: '#4361EE' }} />

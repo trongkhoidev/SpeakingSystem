@@ -1,3 +1,4 @@
+import type { LegacyTranscriptWord, TranscriptWord } from '@/lib/assessment';
 import { cn } from '@/lib/utils';
 import { motion } from 'framer-motion';
 import { MessageSquare, AlertCircle, Info } from 'lucide-react';
@@ -9,20 +10,12 @@ import {
   DialogTrigger 
  } from '@/components/ui/Dialog';
 
-interface Token {
-  word: string;
-  color: 'green' | 'amber' | 'orange' | 'red' | 'neutral';  // backend sends amber/red/green; neutral = no evidence
-  error?: string;
-  phonemes?: {
-    phoneme: string;
-    accuracy_score: number;
-    errortype?: string;
-  }[];
+interface WordChipsProps {
+  tokens: (TranscriptWord | LegacyTranscriptWord)[];
+  compact?: boolean;
 }
 
-interface WordChipsProps {
-  tokens: Token[];
-}
+const neutralNote = 'Chưa có bằng chứng âm học cho từ này.';
 
 const container = {
   hidden: { opacity: 0 },
@@ -39,7 +32,36 @@ const item = {
   show: { opacity: 1, y: 0, scale: 1 }
 };
 
-export function WordChips({ tokens }: WordChipsProps) {
+export function WordChips({ tokens, compact }: WordChipsProps) {
+  const hasNeutral = tokens.some(token => token.color === 'neutral');
+  if (compact) {
+    return (
+      <>
+        {tokens.map((token, i) => (
+          <div key={i} className="flex min-w-10 flex-col items-center py-1">
+            <span
+              title={token.color === 'neutral' ? token.note ?? neutralNote : undefined}
+              className={cn('text-lg font-bold', {
+                green: 'text-emerald-600',
+                red: 'text-rose-600 underline decoration-2',
+                amber: 'text-amber-600',
+                orange: 'text-amber-600',
+                neutral: 'text-slate-600',
+              }[token.color])}
+            >
+              {token.word}
+            </span>
+            {Boolean(token.phonemes?.length) && (
+              <span className="mt-1 font-mono text-[10px] text-slate-400">
+                {token.phonemes?.map(p => p.phoneme).join('')}
+              </span>
+            )}
+          </div>
+        ))}
+        {hasNeutral && <p className="w-full text-xs text-slate-500">{neutralNote}</p>}
+      </>
+    );
+  }
   return (
     <div className="space-y-10 group">
       <div className="flex items-center justify-between ml-1">
@@ -70,7 +92,15 @@ export function WordChips({ tokens }: WordChipsProps) {
           <MessageSquare className="w-6 h-6" />
         </div>
         
-        {tokens.map((token, i) => (
+        {tokens.map((token, i) => token.color === 'neutral' ? (
+          <span
+            key={i}
+            title={token.note ?? neutralNote}
+            className="inline-flex items-center px-4 py-2 text-lg font-bold text-white/70 md:text-xl"
+          >
+            {token.word}
+          </span>
+        ) : (
           <Dialog key={i}>
             <DialogTrigger asChild>
               <motion.button 
@@ -81,12 +111,11 @@ export function WordChips({ tokens }: WordChipsProps) {
                   "px-4 py-2 rounded-xl text-lg md:text-xl font-bold transition-colors group/token relative inline-flex items-center gap-2",
                   token.color === 'green' ? "text-emerald-400 hover:bg-emerald-500/10" : 
                   token.color === 'amber' || token.color === 'orange' ? "text-amber-400 hover:bg-amber-500/10" : 
-                  token.color === 'neutral' ? "text-white/70 hover:bg-white/5" :
                   "text-rose-400 hover:bg-rose-500/10"
                 )}
               >
                 {token.word}
-                {token.color !== 'green' && token.color !== 'neutral' && (
+                {token.color !== 'green' && (
                   <AlertCircle className="w-3.5 h-3.5 opacity-0 group-hover/token:opacity-40 transition-opacity" />
                 )}
               </motion.button>
@@ -141,7 +170,7 @@ export function WordChips({ tokens }: WordChipsProps) {
                     <div className="space-y-1">
                       <p className="text-xs font-black text-white uppercase tracking-widest">Phân tích</p>
                       <p className="text-white/60 text-sm font-medium leading-relaxed italic">
-                        {token.error ? `Phát hiện lỗi: ${token.error}. Bạn cần chú ý vào các âm tiết hiện màu đỏ.` : "Phát hiện phát âm chính xác và ổn định."}
+                        {token.error_type || ('error' in token && token.error) || 'Chi tiết bằng chứng âm học.'}
                       </p>
                     </div>
                   </div>
@@ -150,6 +179,7 @@ export function WordChips({ tokens }: WordChipsProps) {
             )}
           </Dialog>
         ))}
+        {hasNeutral && <p className="w-full text-xs text-white/60">{neutralNote}</p>}
       </motion.div>
     </div>
   );
