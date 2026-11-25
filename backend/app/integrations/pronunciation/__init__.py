@@ -1,10 +1,4 @@
-"""Acoustic evidence for the pronunciation band, derived from transcription output.
-
-Accuracy comes from ASR confidence, and Fluency and Prosody come from word timing.
-These are proxies, not phoneme-level pronunciation assessment. When the transcription
-returns no timing or confidence evidence, every value is None: the band is unavailable,
-not guessed.
-"""
+"""Pronunciation evaluator contract and diagnostic fallback."""
 
 from types import SimpleNamespace
 from typing import Protocol
@@ -18,6 +12,8 @@ class PronunciationEvaluator(Protocol):
 
 
 class DiagnosticEvaluator:
+    """Estimate speech evidence from ASR confidence and word timing."""
+
     @staticmethod
     def assess(transcription, fallback_duration: float,
                audio: bytes | None = None, reference_text: str | None = None):

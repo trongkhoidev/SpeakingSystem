@@ -12,6 +12,7 @@ from .ctc import ctc_align
 from .fluency import DEFAULTS, measure, timed_words, weighted
 from .gop import score_word
 from .lexicon import normalize, pronounce
+from .prosody import SAMPLE_RATE
 from .prosody import measure as measure_prosody, stress_features, tracks, waveform
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ class GopEvaluator:
             logger.warning("Invalid pronunciation WAV; using diagnostic evidence")
             return result
         pitch, intensity = tracks(samples, self.config)
-        reference = reference_text.split() if reference_text else []
+        reference = [word for word in (reference_text or "").split() if normalize(word)]
         matches = match_reference(result.words, reference) if reference else {}
         if reference:
             result.completeness_score = 100 * len(matches) / len(reference)
@@ -68,6 +69,7 @@ class GopEvaluator:
             step = perf_counter()
             offset = 0
             aligned_vowels = []
+            restrict = len(samples) / SAMPLE_RATE > self.config["confusion_after_seconds"]
             for index, phones in pronunciations if spans else []:
                 word = result.words[index]
                 local = spans[offset:offset + len(phones)]
@@ -76,7 +78,7 @@ class GopEvaluator:
                 padding = self.config["window_padding"]
                 word.phonemes, raw = score_word(logp[max(0, start - padding):end + padding],
                                                 [p.rstrip("012") for p in phones],
-                                                model.phones, model.blank, self.config)
+                                                model.phones, model.blank, self.config, restrict=restrict)
                 alignment.append(dict(index=index, word=word.word, start=start * FRAME_SECONDS,
                                       end=end * FRAME_SECONDS))
                 gop.append(dict(index=index, word=word.word, phonemes=raw))
@@ -126,6 +128,12 @@ class GopEvaluator:
             prosody_features=prosody, flags=flags, timings_ms=timings,
             evidence_available=any(score is not None for score in scores.values()),
         )
+        calibrated = bool(model and self.config.get("calibrated")
+                          and self.config.get("phoneme_model") == model.name
+                          and all(self.config.get("pcc", {}).get(metric) is not None
+                                  and self.config["pcc"][metric] >= threshold
+                                  for metric, threshold in self.config["pcc_gate"].items()))
+        result.raw_response.update(calibrated=calibrated, diagnostic_only=not calibrated)
         if model:
             result.raw_response.pop("limitations", None)
         return result

@@ -41,6 +41,7 @@ class AcousticModel:
         self.name = self.session.get_modelmeta().custom_metadata_map.get(
             "source_model", "TIMIT wav2vec2" if "[PAD]" in vocab else "facebook/wav2vec2-lv-60-espeak-cv-ft")
         self.input = self.session.get_inputs()[0]
+        self._run_lock = Lock()
 
     def infer(self, samples):
         if samples.size < 400 or not np.any(samples):
@@ -55,7 +56,9 @@ class AcousticModel:
             batch = samples[None, start:end]
             if self.input.type == "tensor(float16)":
                 batch = batch.astype(np.float16)
-            logits = self.session.run(None, {self.input.name: batch})[0][0].astype(np.float32)
+            with self._run_lock:
+                logits = self.session.run(None, {self.input.name: batch})[0][0]
+            logits = logits.astype(np.float32)
             left = round(.5 / FRAME_SECONDS) if start else 0
             # Wav2vec2 emits one fewer frame than 20 ms bins at an exact window boundary.
             right = round(window / SAMPLE_RATE / FRAME_SECONDS) - round(.5 / FRAME_SECONDS)

@@ -26,5 +26,18 @@
   "duration_observations": 3,
   "rhythm_weights": {"npvi": 0.6, "reduction": 0.4},
   "reduction_range": [1, 1.4],
-  "pcc_gate": {"phone": 0.45, "word_accuracy": 0.50, "sentence_total": 0.60}
+  "pcc_gate": {"phone": 0.45, "word_accuracy": 0.5, "sentence_total": 0.6},
+  "confusion_after_seconds": 30,
+  "confusion_groups": [
+    "AA AE AH AO EH ER IH IY UH UW",
+    "AW AY EY OW OY AA AE AH AO EH IH IY UH UW",
+    "P B F V",
+    "T D TH DH S Z",
+    "K G HH",
+    "CH JH SH ZH S Z",
+    "M N NG",
+    "R L W Y",
+    "B D G",
+    "P T K"
+  ]
 }

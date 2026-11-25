@@ -57,7 +57,8 @@ def measure(words, pitch, config, vowels=None, stress=None, reduction=None):
             runs.append([])
         count = syllables(word)
         if vowels is None:
-            runs[-1].extend([(end - start) / count] * count)
+            if count:
+                runs[-1].extend([(end - start) / count] * count)
         elif index in vowels:
             runs[-1].extend(vowels[index])
         elif runs[-1]:

@@ -6,13 +6,15 @@ from scipy.special import expit
 from .ctc import forward_batch
 
 
-def score_word(logp, phones, vocabulary, blank, config):
+def score_word(logp, phones, vocabulary, blank, config, restrict=False):
     labels = [vocabulary[phone] for phone in phones]
-    others = [(name, token) for name, token in vocabulary.items()]
-    substitutions, deletions = [], []
-    for index, label in enumerate(labels):
-        substitutions.extend(labels[:index] + [token] + labels[index + 1:]
-                             for _, token in others if token != label)
+    substitutions, deletions, candidates = [], [], []
+    for index, phone in enumerate(phones):
+        nearby = {peer for group in config.get("confusion_groups", []) if phone in group.split()
+                  for peer in group.split()} if restrict else vocabulary.keys()
+        others = [peer for peer in vocabulary if peer != phone and peer in nearby]
+        candidates.append(others)
+        substitutions.extend(labels[:index] + [vocabulary[peer]] + labels[index + 1:] for peer in others)
         deletions.append(labels[:index] + labels[index + 1:])
     scores = forward_batch(logp, [labels, *substitutions], blank)
     if not np.isfinite(scores[0]):
@@ -20,10 +22,14 @@ def score_word(logp, phones, vocabulary, blank, config):
     deleted = forward_batch(logp, deletions, blank)
     slope, intercept = config["gop_sigmoid"]
     details, raw = [], []
-    for index, (phone, alternatives) in enumerate(zip(phones, scores[1:].reshape(len(labels), -1))):
-        best = int(np.argmax(alternatives))
-        omission = deleted[index] > alternatives[best]
-        margin = float(scores[0] - max(deleted[index], alternatives[best]))
+    offset = 1
+    for index, (phone, others) in enumerate(zip(phones, candidates)):
+        alternatives = scores[offset:offset + len(others)]
+        offset += len(others)
+        best = int(np.argmax(alternatives)) if others else None
+        substitute = alternatives[best] if best is not None else -np.inf
+        omission = deleted[index] >= substitute
+        margin = float(scores[0] - max(deleted[index], substitute))
         if not np.isfinite(margin):
             return [], []
         score = float(100 * expit(slope * margin + intercept))
@@ -31,7 +37,7 @@ def score_word(logp, phones, vocabulary, blank, config):
         if score < config["phone_error"]:
             error = "Omission" if omission else "Mispronunciation"
             if not omission:
-                heard = [name for name, token in others if token != labels[index]][best]
+                heard = others[best]
         details.append(SimpleNamespace(phoneme=phone, accuracy_score=score, errortype=error))
         raw.append(dict(phoneme=phone, score=score, heard=heard, gop=margin, error_type=error))
     return details, raw

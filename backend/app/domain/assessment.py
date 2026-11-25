@@ -17,7 +17,7 @@ from app.infra.assessment_metrics import AssessmentMetrics, current_metrics, stt
 from app.infra.config import settings
 from app.infra.observability import request_id
 from app.integrations.audio import AudioPreprocessor
-from app.integrations.pronunciation import PronunciationEvaluator, create_evaluator
+from app.integrations.pronunciation import DiagnosticEvaluator, PronunciationEvaluator, create_evaluator
 from app.integrations.storage import BlobService
 from app.integrations.stt import create_transcriber
 from app.integrations.stt.contracts import Transcriber
@@ -102,7 +102,7 @@ class AssessmentService:
                     "overall_advice": "Câu trả lời của bạn lạc đề. Hãy thử lại và bám sát câu hỏi hơn.",
                     "thought_process": "Nội dung không liên quan đến câu hỏi."
                 },
-                band_scores=BandScores(FC=0, LR=0, GRA=0, PRON=0),
+                band_scores=BandScores(FC=0, LR=0, GRA=0, PRON=None),
                 overall_band=0.0,
                 color_coded_transcript=[],
                 thought_process="Nội dung không liên quan đến câu hỏi.",
@@ -115,7 +115,10 @@ class AssessmentService:
             )
 
         with metrics.stage("pronunciation"):
-            diagnostic = await asyncio.to_thread(self.pronunciation.assess, transcription, duration, audio=processed)
+            if isinstance(self.pronunciation, DiagnosticEvaluator):
+                diagnostic = self.pronunciation.assess(transcription, duration, audio=processed)
+            else:
+                diagnostic = await asyncio.to_thread(self.pronunciation.assess, transcription, duration, audio=processed)
         answer_id = uuid.uuid4()
         name = f"{uuid.uuid4().hex}/{answer_id}.wav"
         upload = asyncio.create_task(self.blob_service.store(processed, name)) if persist_audio else None
@@ -140,7 +143,11 @@ class AssessmentService:
                 raise ProviderError(502, "AI provider returned invalid feedback.") from None
             raise
 
-        scores = BandScores(FC=score_values[0], LR=score_values[1], GRA=score_values[2], PRON=None)
+        calibrated = diagnostic.raw_response.get("calibrated", False)
+        pronunciation_band = self.scoring_service.calculate_pronunciation_band(
+            diagnostic.accuracy_score, diagnostic.fluency_score, diagnostic.prosody_score,
+        ) if calibrated else None
+        scores = BandScores(FC=score_values[0], LR=score_values[1], GRA=score_values[2], PRON=pronunciation_band)
         uploaded = None
         if upload:
             with metrics.stage("blob_wait"):
@@ -153,7 +160,7 @@ class AssessmentService:
             "pronunciation_score": diagnostic.pronunciation_score,
             "provider": transcription.provider,
             "model": transcription.model,
-            "diagnostic_only": True,
+            "diagnostic_only": not calibrated,
             "raw_data": diagnostic.raw_response,
         }
         result = IELTSAssessmentResult(

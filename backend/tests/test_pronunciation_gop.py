@@ -60,7 +60,8 @@ class CtcTest(unittest.TestCase):
 
         vocabulary = {phone: index for index, phone in enumerate(["<pad>", *IPA.values()])}
         phones, blank = phone_mapping(vocabulary)
-        self.assertEqual(set(phones), {phone for phone, _ in cmudict.phones()})
+        with cmudict.phones_stream() as stream:
+            self.assertEqual(set(phones), {line.decode().split()[0] for line in stream})
         self.assertEqual(len(set(phones.values())), 39)
         self.assertNotIn(blank, phones.values())
 
@@ -70,7 +71,7 @@ class LocalModelTest(unittest.TestCase):
         import json
         from pathlib import Path
 
-        from app.integrations.pronunciation import create_evaluator
+        from app.integrations.pronunciation import DiagnosticEvaluator, create_evaluator
         from app.integrations.pronunciation.evaluator import GopEvaluator
         from app.integrations.pronunciation.lexicon import pronounce
         from app.integrations.stt.contracts import TranscriptionResponse
@@ -98,3 +99,57 @@ class LocalModelTest(unittest.TestCase):
             self.assertTrue(all(a["end"] <= b["start"] for a, b in zip(spans, spans[1:])))
             self.assertIsNotNone(result.fluency_score)
             self.assertIsNotNone(result.prosody_score)
+            self.assertNotEqual(result.prosody_score, DiagnosticEvaluator.assess(transcript, 0).prosody_score)
+            self.assertLessEqual(
+                {"phoneme_model", "alignment", "gop", "stress_errors", "fluency_features",
+                 "prosody_features", "flags", "timings_ms", "calibrated"},
+                result.raw_response.keys(),
+            )
+
+    def test_missing_model_falls_back(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from app.infra.config import settings
+        from app.integrations.pronunciation import DiagnosticEvaluator, create_evaluator
+
+        with TemporaryDirectory() as directory, patch.object(settings, "PHONEME_MODEL_DIR", directory), \
+                patch.object(settings, "PRONUNCIATION_EVALUATOR", "auto"):
+            with self.assertLogs("app.integrations.pronunciation", "WARNING"):
+                self.assertIsInstance(create_evaluator(), DiagnosticEvaluator)
+
+    def test_gate_requires_all_held_out_thresholds(self):
+        import io
+        import wave
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from app.integrations.pronunciation.evaluator import GopEvaluator
+        from app.integrations.stt.contracts import TranscriptionResponse
+
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            wav.writeframes(b"\x00\x00" * 1600)
+        transcription = TranscriptionResponse(transcript="zzyzz", confidence=.9, duration=.1,
+                                              words=[], provider="fixture", model="fixture", raw_response={})
+        model = SimpleNamespace(name="fixture", phones={}, blank=0, infer=lambda samples: np.empty((0, 0)))
+        config = dict(DEFAULTS, calibrated=True, phoneme_model=model.name, pcc=dict(DEFAULTS["pcc_gate"]))
+        evaluator = GopEvaluator(Path("mock"), config)
+        with patch("app.integrations.pronunciation.evaluator.load_model", return_value=model):
+            self.assertFalse(evaluator.assess(transcription, .1, audio.getvalue()).raw_response["diagnostic_only"])
+            config["pcc"]["phone"] -= .01
+            self.assertTrue(evaluator.assess(transcription, .1, audio.getvalue()).raw_response["diagnostic_only"])
+
+    def test_reference_completeness(self):
+        from app.integrations.pronunciation.evaluator import GopEvaluator
+        from app.integrations.stt.contracts import TranscriptionResponse
+
+        transcription = TranscriptionResponse(transcript="I read", confidence=.9, duration=.1,
+                                              words=[], provider="fixture", model="fixture", raw_response={})
+        result = GopEvaluator().assess(transcription, .1, reference_text="I can read.")
+        self.assertAlmostEqual(result.completeness_score, 200 / 3)
+        self.assertEqual([word.word for word in result.words], ["I", "can", "read"])
+        self.assertEqual(result.words[1].error_type, "Omission")
+        self.assertEqual(result.words[1].accuracy_score, 0)

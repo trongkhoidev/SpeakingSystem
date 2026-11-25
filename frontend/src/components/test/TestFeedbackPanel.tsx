@@ -99,7 +99,7 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
               {[
                 { label: 'ASR clarity*', val: evidence?.accuracy_score, color: 'emerald' },
                 { label: 'Timing proxy*', val: evidence?.fluency_score, color: 'blue' },
-                { label: 'Prosody proxy*', val: evidence?.prosody_score, color: 'purple' }
+                { label: evidence?.diagnostic_only === false ? "Prosody" : 'Prosody proxy*', val: evidence?.prosody_score, color: 'purple' }
               ].map(m => (
                 <div key={m.label} className="text-center">
                   <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">{m.label}</p>

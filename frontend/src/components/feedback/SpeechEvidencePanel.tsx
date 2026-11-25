@@ -32,7 +32,7 @@ export function SpeechEvidencePanel({ results, bandScores }: SpeechEvidencePanel
   const acousticMetrics = [
     { label: "ASR clarity proxy", value: results.accuracy_score, icon: Check, barColor: "bg-emerald-400" },
     { label: "Timing proxy", value: results.fluency_score, icon: Activity, barColor: "bg-blue-400" },
-    { label: "Prosody proxy", value: results.prosody_score, icon: Zap, barColor: "bg-amber-400" },
+    { label: results.diagnostic_only === false ? "Prosody" : "Prosody proxy", value: results.prosody_score, icon: Zap, barColor: "bg-amber-400" },
     { label: "Transcript coverage", value: results.completeness_score, icon: Monitor, barColor: "bg-indigo-400" }
   ];
 
