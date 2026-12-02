@@ -11,6 +11,7 @@ from app.integrations.identity import verify_google_token
 from sqlalchemy.orm import Session
 from app.infra.config import settings
 from app.domain.wallet import TokenService
+from sqlalchemy import func, or_
 
 
 from app.infra.db.models import GuestTrial, User
@@ -67,32 +68,47 @@ def _sign_in(db, payload, fingerprint):
     name = payload.get("name")
     picture = payload.get("picture")
 
+    if not google_sub:
+        raise HTTPException(status_code=401, detail="Invalid Google ID Token")
+
     if not email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email not provided in Google ID Token"
         )
 
-    try:
-        is_env_admin = email.lower() in _get_admin_email_set()
+    normalized_email = email.lower()
+    verified_email = payload.get("email_verified") is True and (
+        normalized_email.endswith("@gmail.com") or bool(payload.get("hd"))
+    )
+    is_env_admin = verified_email and normalized_email in _get_admin_email_set()
 
-        user = select_rows(db, User).filter(User.id == google_sub).first()
-        if not user:
-            user = User(
-                id=google_sub,
-                email=email,
-                full_name=name,
-                avatar_url=picture,
-                google_id=google_sub,
-                role="admin" if is_env_admin else "user"
+    try:
+        user = select_rows(db, User).filter(or_(User.google_id == google_sub, User.id == google_sub)).one_or_none()
+        if user is None:
+            user = (
+                select_rows(db, User)
+                .with_hint(User, "WITH (UPDLOCK, HOLDLOCK)", dialect_name="mssql")
+                .filter(func.lower(User.email) == normalized_email)
+                .one_or_none()
             )
-            db.add(user)
-        else:
-            user.full_name = name
-            user.avatar_url = picture
-            user.google_id = google_sub
-            if is_env_admin and user.role != "admin":
-                user.role = "admin"
+            if user is None:
+                user = User(id=google_sub, email=email, role="admin" if is_env_admin else "user")
+                db.add(user)
+            elif user.google_id != google_sub and not (
+                is_env_admin and user.google_id is None and not user.id.isdecimal()
+            ):
+                raise HTTPException(409, "This email is already registered. Contact support to link your Google account.")
+
+        if user.google_id and user.google_id != google_sub:
+            raise HTTPException(409, "This account is already linked to a different Google account.")
+        if user.status in {"suspended", "inactive", "banned"}:
+            raise HTTPException(403, "Account suspended")
+        user.full_name = name
+        user.avatar_url = picture
+        user.google_id = google_sub
+        if is_env_admin:
+            user.role = "admin"
 
         db.flush()
         TokenService.lock_wallet(db, user)
@@ -105,6 +121,9 @@ def _sign_in(db, payload, fingerprint):
             if trial and not trial.converted_user_id:
                 trial.converted_user_id = user.id
                 db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception:
         db.rollback()
         logger.error("Database error during Google login", exc_info=True)
