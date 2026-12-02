@@ -4,7 +4,9 @@ Runs against in-memory SQLite and stubs the AI pipeline, so no network or databa
 server is needed:  python -m unittest tests.test_core_flows
 """
 
+import asyncio
 import math
+import time
 import unittest
 import uuid
 from datetime import datetime
@@ -132,6 +134,61 @@ class DBTestCase(unittest.TestCase):
 
 
 class AuthTests(DBTestCase):
+    def google_sign_in(self, **claims):
+        with mock.patch.object(settings, "GOOGLE_CLIENT_ID", "test-client"), mock.patch(
+            "app.domain.auth.verify_google_token", return_value=claims,
+        ):
+            return self.client.post(f"{API}/auth/google", json={"id_token": "test-id-token"})
+
+    def test_verified_google_login_links_seeded_admin_and_preserves_wallet(self):
+        self.add_user("seed-admin", role="admin", balance=345)
+        email = "seed-admin@gmail.com"
+        with self.db() as db:
+            db.get(User, "seed-admin").email = email
+            db.commit()
+
+        with mock.patch.object(settings, "ADMIN_EMAILS", email):
+            result = self.google_sign_in(sub="123456789012345678901", email=email, email_verified=True)
+        self.assertEqual(result.status_code, 200, result.text)
+        headers = {"Authorization": "Bearer " + result.json()["access_token"]}
+        me = self.client.get(f"{API}/auth/me", headers=headers)
+        self.assertEqual(me.status_code, 200, me.text)
+        self.assertEqual(me.json()["id"], "seed-admin")
+        self.assertEqual(me.json()["token_balance"], 345)
+        self.assertEqual(self.count(User), 1)
+        sign_in_again = self.google_sign_in(
+            sub="123456789012345678901", email=email, email_verified=True,
+        )
+        self.assertEqual(sign_in_again.status_code, 200, sign_in_again.text)
+        self.assertEqual(sign_in_again.json()["user"]["id"], "seed-admin")
+
+    def test_google_email_conflict_does_not_replace_an_existing_identity(self):
+        uid = self.add_user("seed-admin", role="admin")
+        email = "protected@gmail.com"
+        with self.db() as db:
+            user = db.get(User, uid)
+            user.email = email
+            user.google_id = "123456789012345678901"
+            db.commit()
+
+        with mock.patch.object(settings, "ADMIN_EMAILS", email):
+            result = self.google_sign_in(sub="123456789012345678902", email=email, email_verified=True)
+        self.assertEqual(result.status_code, 409)
+        with self.db() as db:
+            self.assertEqual(db.get(User, uid).google_id, "123456789012345678901")
+
+    def test_untrusted_google_email_cannot_claim_a_seeded_admin(self):
+        uid = self.add_user("seed-admin", role="admin")
+        for email, verified in (("protected@gmail.com", False), ("protected@example.com", True)):
+            with self.subTest(email=email), self.db() as db, mock.patch.object(settings, "ADMIN_EMAILS", email):
+                user = db.get(User, uid)
+                user.email = email
+                db.commit()
+                db.close()
+                result = self.google_sign_in(sub="123456789012345678902", email=email, email_verified=verified)
+                self.assertEqual(result.status_code, 409)
+                self.assertIsNone(db.get(User, uid).google_id)
+
     def test_guest_fingerprint_must_be_well_formed(self):
         r = self.client.post(f"{API}/auth/guest", headers={"X-Device-Fingerprint": "bad"})
         self.assertEqual(r.status_code, 400)
@@ -487,13 +544,18 @@ class AcousticEvidenceTests(unittest.TestCase):
 class PronunciationPipelineTests(unittest.IsolatedAsyncioTestCase):
     """Runs the real assessment pipeline with only the external calls stubbed."""
 
-    async def _run(self, transcription: TranscriptionResponse):
-        service = AssessmentService()
+    async def _run(self, transcription: TranscriptionResponse, pronunciation=None, llm_delay=0.0):
+        service = AssessmentService(pronunciation=pronunciation or AcousticService())
         llm = {"FC": {"score": 6.0}, "LR": {"score": 6.0}, "GRA": {"score": 6.0}, "thought_process": "ok"}
+
+        async def grade(*_):
+            await asyncio.sleep(llm_delay)
+            return llm
+
         with mock.patch.object(AudioPreprocessor, "prepare", mock.AsyncMock(return_value=(b"wav", 4.0, "wav"))), \
                 mock.patch.object(service.whisper_service, "transcribe", mock.AsyncMock(return_value=transcription)), \
                 mock.patch.object(service.gatekeeper_service, "check_relevance", mock.AsyncMock(return_value=(True, 90))), \
-                mock.patch.object(service.llm_service, "analyze_comprehensive_stage2", mock.AsyncMock(return_value=llm)):
+                mock.patch.object(service.llm_service, "analyze_comprehensive_stage2", grade):
             return await service.run_assessment_pipeline(
                 audio_data=b"audio", audio_filename="clip.webm", question_text="Describe a park.",
                 user_id="user-1", question_id=QUESTION_ID,
@@ -506,6 +568,17 @@ class PronunciationPipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.speech_evidence["pronunciation_score"], 88.0)
         self.assertTrue(result.speech_evidence["diagnostic_only"])
         self.assertEqual(result.azure_pronunciation["accuracy_score"], 80.0)
+
+    async def test_acoustic_evaluator_overlaps_llm_grading(self):
+        class SlowEvaluator:
+            def assess(self, transcription, duration, audio=None, reference_text=None):
+                time.sleep(0.3)
+                return AcousticService.assess(transcription, duration)
+
+        started = time.perf_counter()
+        result = await self._run(_timed_transcription(0.8), SlowEvaluator(), llm_delay=0.3)
+        self.assertLess(time.perf_counter() - started, 0.5)
+        self.assertEqual(result.speech_evidence["accuracy_score"], 80.0)
 
     async def test_text_only_answer_returns_no_pronunciation_band(self):
         result = await self._run(_text_only_transcription())

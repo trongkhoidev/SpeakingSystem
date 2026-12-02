@@ -68,18 +68,21 @@ class ResilientCall:
                 except Exception as error:
                     status = getattr(error, "status_code", None) or getattr(error, "code", None)
                     timed_out = isinstance(error, TimeoutError) or type(error).__name__ in {"APITimeoutError", "ReadTimeout", "ConnectTimeout"}
-                    temporary = timed_out or status == 429 or isinstance(status, int) and 500 <= status <= 599
+                    # Exhausted credit also arrives as 429 but never recovers by retrying.
+                    quota = status == 402 or bool({getattr(error, "code", None), getattr(error, "type", None)}
+                                                  & {"insufficient_quota", "credit_balance_exhausted"})
+                    temporary = not quota and (timed_out or status == 429 or isinstance(status, int) and 500 <= status <= 599)
                     now = time.monotonic()
                     circuit.failures.append(now)
                     while circuit.failures and circuit.failures[0] < now - 60:
                         circuit.failures.popleft()
-                    if probe or len(circuit.failures) >= 5:
+                    if probe or quota or len(circuit.failures) >= 5:
                         circuit.reopen_at = now + self.cooldown
                         logger.warning("provider_circuit_open", extra={"provider": provider})
                     logger.warning("provider_call_failed", extra={"provider": provider, "error_type": type(error).__name__, "upstream_status": status, "attempt": attempt + 1})
                     if timed_out and now >= deadline:
                         raise ProviderError(504, "AI processing timed out. Please retry.", 1) from None
-                    if circuit.reopen_at and temporary:
+                    if circuit.reopen_at and (temporary or quota):
                         raise ProviderError(503, "AI provider is temporarily unavailable.", int(self.cooldown) or 1) from None
                     if not temporary or attempt == retries:
                         code = 504 if timed_out else 503 if temporary else 502

@@ -114,11 +114,15 @@ class AssessmentService:
                 request_id=request_id.get(), provider=metrics.provider, model=metrics.model
             )
 
-        with metrics.stage("pronunciation"):
-            if isinstance(self.pronunciation, DiagnosticEvaluator):
-                diagnostic = self.pronunciation.assess(transcription, duration, audio=processed)
-            else:
-                diagnostic = await asyncio.to_thread(self.pronunciation.assess, transcription, duration, audio=processed)
+        async def assess_pronunciation():
+            with metrics.stage("pronunciation"):
+                if isinstance(self.pronunciation, DiagnosticEvaluator):
+                    return self.pronunciation.assess(transcription, duration, audio=processed)
+                return await asyncio.to_thread(self.pronunciation.assess, transcription, duration, audio=processed)
+
+        # CPU-bound GOP overlaps the network-bound LLM call instead of adding to it.
+        pronunciation = asyncio.create_task(assess_pronunciation())
+        pronunciation.add_done_callback(lambda task: task.cancelled() or task.exception())
         answer_id = uuid.uuid4()
         name = f"{uuid.uuid4().hex}/{answer_id}.wav"
         upload = asyncio.create_task(self.blob_service.store(processed, name)) if persist_audio else None
@@ -130,6 +134,7 @@ class AssessmentService:
             if not all(0 <= score <= 9 for score in score_values):
                 raise ValueError("Scores out of range")
         except BaseException as error:
+            pronunciation.cancel()
             if upload:
                 async def discard_upload():
                     with suppress(Exception):
@@ -143,6 +148,7 @@ class AssessmentService:
                 raise ProviderError(502, "AI provider returned invalid feedback.") from None
             raise
 
+        diagnostic = await pronunciation
         calibrated = diagnostic.raw_response.get("calibrated", False)
         pronunciation_band = self.scoring_service.calculate_pronunciation_band(
             diagnostic.accuracy_score, diagnostic.fluency_score, diagnostic.prosody_score,

@@ -331,6 +331,24 @@ class AdapterScenarios(IsolatedAsyncioTestCase):
         self.assertEqual(await resilience.run("fake", good, timeout=2), "ready")
         self.assertFalse(resilience.degraded("fake"))
 
+    async def test_exhausted_credit_opens_circuit_without_retry_and_degrades_readiness(self):
+        class NoCredit(Exception):
+            status_code = 429
+            code = "credit_balance_exhausted"
+
+        resilience = ResilientCall(1, 1)
+        operation = mock.AsyncMock(side_effect=NoCredit)
+        with self.assertRaises(ProviderError) as error:
+            await resilience.run("openai", operation, timeout=2)
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertEqual(operation.await_count, 1)
+        self.assertTrue(resilience.degraded("openai"))
+        with mock.patch.object(health, "external_call", resilience), \
+                mock.patch.object(health, "probe_database"), \
+                mock.patch.object(settings, "TRANSCRIPTION_PROVIDER", "openai"), \
+                mock.patch.object(settings, "OPENAI_API_KEY", "fake"):
+            self.assertEqual((await health.readiness(True))["status"], "degraded")
+
     async def test_all_llm_adapters_share_schema_and_retry_invalid_json_once(self):
         for name in PROVIDERS:
             with self.subTest(provider=name):

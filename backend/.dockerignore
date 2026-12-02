@@ -16,3 +16,4 @@ scratch/
 logs/
 *.log
 test_db.py
+models/
