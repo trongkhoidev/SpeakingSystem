@@ -9,7 +9,7 @@
 | S3 | D2 gọi embedding qua I5 và dừng trước chấm LLM khi lạc đề. Hết adapter embedding dùng được trả 503. I3 là chẩn đoán nội bộ. Upload Blob chạy đồng thời với LLM sau khi qua Gatekeeper. |
 | S4 | `LLM_PROVIDERS`, `LLM_MODEL_*` và `TRANSCRIPTION_PROVIDER` nằm ở R3. I4 dùng registry, schema thống nhất và fallback. |
 | S5 | URL hiện hữu là `POST /api/v1/test/start`. SQL Server dùng khóa cập nhật trên hàng người dùng và giữ chỗ. Thành công HTTP 200, thiếu token HTTP 402 và không tạo phiên. |
-| S6 | Trường API là `color_coded_transcript`. P6 WordChips hiển thị neutral và chú thích khi thiếu bằng chứng. `phonemes[]` rỗng với DiagnosticEvaluator. Kết quả trả sau nộp hoặc đọc từ báo cáo test và bài luyện đã lưu. |
+| S6 | Trường API là `color_coded_transcript`. P6 WordChips hiển thị neutral và chú thích khi thiếu bằng chứng. `phonemes[]` rỗng với DiagnosticEvaluator và có điểm từng âm vị với GopEvaluator. Kết quả trả sau nộp hoặc đọc từ báo cáo test và bài luyện đã lưu. |
 
 ## Ánh xạ module
 
@@ -18,5 +18,5 @@
 | Presentation | P1–P4 trong trang practice/test, bộ ghi âm và trình hiển thị thời gian/sóng. P5–P6 trong FeedbackPanel, TestFeedbackPanel, SpeechEvidencePanel và WordChips. P7 trong client Axios. P8 trong fingerprint, P9 trong ví và P10 trong giao diện quản trị. |
 | API | A1 trong `backend/app/api/*_routes.py`. A2 trong `api/deps.py` và `domain/security.py`. |
 | Domain | D1 assessment/submissions, D2 gatekeeper, D3 scoring, D4 linguistic, D5 feedback, D6 practice/mock exam, D7 wallet, D8 subscription, D9 guest trial, D10 admin/audit. |
-| Integration | I1 audio, I2 stt, I3 pronunciation, I4 llm, I5 resilience. Adapter embedding và storage nằm cùng tầng. Engine âm vị hiệu chuẩn thuộc thiết kế tiếp theo. |
+| Integration | I1 audio, I2 stt, I3 pronunciation, I4 llm, I5 resilience. Adapter embedding và storage nằm cùng tầng. I3 có GopEvaluator chạy ONNX trên CPU và DiagnosticEvaluator dự phòng. Band PRON chờ cổng hiệu chuẩn. |
 | Infrastructure | R1 SQLAlchemy và repository, R2 migrate lúc startup, R3 config, R4 request-id, log JSON, số đo audit. Azure Blob là adapter lưu trữ trong Integration. Chưa có đối soát hóa đơn hoặc kênh thông báo bên ngoài. |

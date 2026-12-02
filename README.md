@@ -6,7 +6,7 @@ LexiLearn hỗ trợ luyện nói và thi thử IELTS qua React 19, TypeScript v
 
 1. Frontend nộp audio cùng `Idempotency-Key`. Backend kiểm hạn mức, định dạng, 25 MiB và thời lượng 1–600 giây. FFmpeg chuyển audio thành WAV mono 16 kHz.
 2. OpenAI `gpt-transcribe` nhận prompt verbatim và ngữ cảnh câu hỏi. Gatekeeper dùng embedding để chặn bài lạc đề trước bước chấm LLM.
-3. LLM đánh giá FC, LR và GRA. DiagnosticEvaluator trả bằng chứng tham khảo và WordChips đánh dấu neutral khi thiếu bằng chứng. Điểm PRON của bài mới là `null`.
+3. LLM đánh giá FC, LR và GRA. Song song đó, GopEvaluator (khi có model trong `backend/models/phoneme`) hoặc DiagnosticEvaluator tạo bằng chứng phát âm, và WordChips đánh dấu neutral khi thiếu bằng chứng. Điểm PRON là `null` tới khi cổng hiệu chuẩn mở, xem [chấm phát âm](docs/pronunciation-scoring.md).
 4. Upload Blob chạy song song với LLM. Kết quả, audit và phần ghi nợ được lưu trong giao dịch SQL. Audio gặp lỗi upload ở trạng thái pending và được tiến trình FastAPI thử lại.
 5. Ví hiển thị lịch sử giữ chỗ, ghi nợ, hoàn giữ chỗ và cộng token. Thi thử giữ chỗ, tạo phiên và ghi nợ trong cùng giao dịch. Gói nạp có hạng thấp hơn bổ sung token đồng thời giữ gói hiện tại.
 
@@ -64,7 +64,7 @@ backend/venv/bin/python scripts/smoke_pipeline.py backend/tests/fixtures/golden_
 
 Golden nhận `manifest.jsonl` với `audio`, `reference`, `entities` và transcript ghi sẵn hoặc file `--hypotheses`. Dùng `--baseline` và `--gate` cho bộ chuẩn phát hành. Provider thật chỉ được chạy thủ công qua `smoke_pipeline.py --live`. Chạy smoke từ `backend/` nếu dùng `.env` trong thư mục đó.
 
-Các lớp chính nằm trong `backend/app/api`, `domain`, `integrations` và `infra`. Tài liệu bổ sung gồm [quyết định](docs/architecture/DECISIONS.md), [truy vết QA](docs/architecture/TRACEABILITY.md), [triển khai](docs/architecture/DEPLOY.md), [C4](docs/c4/c4_3_component_backend.svg) và [lược đồ SQL](backend/DATABASE_DOCUMENTATION.md).
+Các lớp chính nằm trong `backend/app/api`, `domain`, `integrations` và `infra`. Tài liệu bổ sung gồm [quyết định](docs/architecture/DECISIONS.md), [truy vết QA](docs/architecture/TRACEABILITY.md), [triển khai](docs/architecture/DEPLOY.md), [C4 component](docs/c4/c4_3_component_backend.svg), [C4 deployment](docs/c4/c4_4_deployment.svg) và [lược đồ SQL](backend/DATABASE_DOCUMENTATION.md).
 
 ## License
 
