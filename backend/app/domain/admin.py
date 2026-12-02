@@ -62,17 +62,7 @@ def get_admin_dashboard(db, admin_user):
 
     # 4. Refined Satisfaction Index
     # Satisfaction = 0.35*Rating + 0.25*Engagement + 0.25*Retention + 0.15*Conversion
-    avg_actions_per_active = (total_practices + total_tests) / max(1, active_users_7d)
     explicit_rating_score = (float(avg_rating) / 5.0) * 100 if avg_rating > 0 else 0.0
-    engagement_score = min(100.0, (avg_actions_per_active / 15.0) * 100.0) # Target 15 actions/week
-
-    satisfaction_index = round(
-        (explicit_rating_score * 0.35) +
-        (engagement_score * 0.25) +
-        (retention_7d * 0.25) +
-        (conversion_rate * 0.15),
-        1
-    )
 
     # 5. 30-Day Trends (Grouped SQL Queries)
     threshold_30d = (datetime.utcnow() - timedelta(days=30)).isoformat()[:10]
@@ -92,6 +82,19 @@ def get_admin_dashboard(db, admin_user):
         p, t = act_map.get(d, (0, 0))
         activity_trend.append({"date": d, "practices": p, "tests": t, "total": p + t})
 
+    # Engagement compares last-7-day actions (not all-time) with last-7-day active users.
+    actions_7d = sum(day["total"] for day in activity_trend[-7:])
+    avg_actions_per_active = actions_7d / max(1, active_users_7d)
+    engagement_score = min(100.0, (avg_actions_per_active / 15.0) * 100.0) # Target 15 actions/week
+
+    satisfaction_index = round(
+        (explicit_rating_score * 0.35) +
+        (engagement_score * 0.25) +
+        (retention_7d * 0.25) +
+        (conversion_rate * 0.15),
+        1
+    )
+
     return {
         "stats": {
             "totalUsers": total_users,
@@ -104,8 +107,10 @@ def get_admin_dashboard(db, admin_user):
             "activeUsers7d": active_users_7d,
             "retention7dPercent": round(retention_7d, 1),
             "satisfactionIndex": satisfaction_index,
-            "lowRatingCount": low_feedbacks
+            "lowRatingCount": low_feedbacks,
+            "actions7d": actions_7d,
         },
+        "generatedAt": datetime.utcnow().isoformat() + "Z",
         "trends": {
             "userGrowth": user_growth_trend,
             "activity": activity_trend
