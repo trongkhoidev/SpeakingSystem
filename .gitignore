@@ -78,3 +78,7 @@ tech.md
 
 
 backend/models/
+
+# DB backup (có dữ liệu người dùng, gửi riêng)
+db-local/backup/*.bak
+db-local.zip

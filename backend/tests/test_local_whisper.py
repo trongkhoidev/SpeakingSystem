@@ -93,6 +93,14 @@ class LocalWhisperUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("IELTS speaking practice", kwargs["initial_prompt"])
         self.assertIn("Describe a park.", kwargs["initial_prompt"])
 
+    async def test_short_recording_uses_one_bounded_decode(self):
+        model = FakeWhisperModel(_fake_segments(), duration=4.0)
+        await LocalWhisperService(model=model).transcribe(_silent_wav(seconds=4), context="An unrelated topic")
+        _, options = model.calls[0]
+        self.assertEqual(options["temperature"], 0.0)
+        self.assertEqual(options["max_new_tokens"], 48)
+        self.assertTrue(options["word_timestamps"])
+
     async def test_rejects_empty_audio_before_the_model_runs(self):
         model = FakeWhisperModel([], duration=0.0)
         with self.assertRaises(ValueError):

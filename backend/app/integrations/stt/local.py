@@ -7,6 +7,8 @@ so the pronunciation formula gets real timing and confidence evidence.
 import asyncio
 import io
 import logging
+import math
+import wave
 import threading
 from typing import Any
 
@@ -76,15 +78,28 @@ class LocalWhisperService:
 
     def _transcribe_sync(self, audio_data: bytes, language: str, prompt: str) -> TranscriptionResponse:
         model = self._model or _load_model()
+        source = io.BytesIO(audio_data)
+        max_new_tokens = None
+        try:
+            with wave.open(source, "rb") as wav:
+                duration = wav.getnframes() / wav.getframerate()
+            # A short clip cannot justify decoding a full 30-second token window.
+            if duration < 30:
+                max_new_tokens = max(32, math.ceil(duration * 12))
+        except (EOFError, wave.Error):
+            pass
+        source.seek(0)
         with self._run_lock:
             segments_iter, info = model.transcribe(
-                io.BytesIO(audio_data),
+                source,
                 language=language,
                 initial_prompt=prompt,
                 word_timestamps=True,
                 # Silero VAD: without it, silence comes back as a hallucinated "Thank you."
                 vad_filter=True,
                 beam_size=5,
+                temperature=0.0,
+                max_new_tokens=max_new_tokens,
             )
             segments = list(segments_iter)
 

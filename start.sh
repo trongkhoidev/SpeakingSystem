@@ -39,6 +39,11 @@ if ! command_exists python3; then
     exit 1
 fi
 
+# Set OpenSSL library path for macOS pyodbc if available
+if [[ "$OSTYPE" == "darwin"* ]] && [ -d "/opt/homebrew/opt/openssl@3/lib" ]; then
+    export DYLD_LIBRARY_PATH="/opt/homebrew/opt/openssl@3/lib:${DYLD_LIBRARY_PATH:-}"
+fi
+
 # Check if ports are available and kill processes if requested
 clean_port() {
     local port=$1
