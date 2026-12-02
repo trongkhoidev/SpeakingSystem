@@ -150,9 +150,10 @@ class AssessmentService:
 
         diagnostic = await pronunciation
         calibrated = diagnostic.raw_response.get("calibrated", False)
+        # Band is shown even before calibration passes; `diagnostic_only` tells the UI it is an estimate.
         pronunciation_band = self.scoring_service.calculate_pronunciation_band(
             diagnostic.accuracy_score, diagnostic.fluency_score, diagnostic.prosody_score,
-        ) if calibrated else None
+        )
         scores = BandScores(FC=score_values[0], LR=score_values[1], GRA=score_values[2], PRON=pronunciation_band)
         uploaded = None
         if upload:

@@ -1,5 +1,6 @@
 import type { LegacyTranscriptWord, TranscriptWord } from '@/lib/assessment';
 import { cn } from '@/lib/utils';
+import { toIpa } from '@/lib/ipa';
 import { motion } from 'framer-motion';
 import { MessageSquare, AlertCircle, Info } from 'lucide-react';
 import { 
@@ -38,7 +39,7 @@ export function WordChips({ tokens, compact }: WordChipsProps) {
     return (
       <>
         {tokens.map((token, i) => (
-          <div key={i} className="flex min-w-10 flex-col items-center py-1">
+          <div key={i} className="flex flex-col items-center px-1 py-0.5">
             <span
               title={token.color === 'neutral' ? token.note ?? neutralNote : undefined}
               className={cn('text-lg font-bold', {
@@ -52,8 +53,14 @@ export function WordChips({ tokens, compact }: WordChipsProps) {
               {token.word}
             </span>
             {Boolean(token.phonemes?.length) && (
-              <span className="mt-1 font-mono text-[10px] text-slate-400">
-                {token.phonemes?.map(p => p.phoneme).join('')}
+              <span className="text-[13px] text-slate-500">
+                /{toIpa(token.phonemes!.map(p => p.phoneme)).map((ipa, pi) => (
+                  <span
+                    key={pi}
+                    title={`${Math.round(token.phonemes![pi].accuracy_score)}%`}
+                    className={token.phonemes![pi].accuracy_score < 60 ? 'font-semibold text-rose-600' : undefined}
+                  >{ipa}</span>
+                ))}/
               </span>
             )}
           </div>
@@ -132,7 +139,7 @@ export function WordChips({ tokens, compact }: WordChipsProps) {
                     {token.word}
                   </div>
                   <DialogTitle className="text-4xl font-black text-white drop-shadow-md">
-                    /{token.word}/
+                    /{toIpa(token.phonemes.map(p => p.phoneme)).join('')}/
                   </DialogTitle>
                 </DialogHeader>
 
@@ -156,7 +163,7 @@ export function WordChips({ tokens, compact }: WordChipsProps) {
                           ph.accuracy_score >= 80 ? "text-emerald-400" :
                           ph.accuracy_score >= 60 ? "text-amber-400" :
                           "text-rose-400"
-                        )}>{ph.phoneme}</span>
+                        )}>{toIpa(token.phonemes!.map(p => p.phoneme))[pi]}</span>
                         <div className="h-[1px] w-full bg-white/10" />
                         <span className="text-[10px] font-black tracking-widest text-white/40">{ph.accuracy_score.toFixed(0)}%</span>
                       </motion.div>

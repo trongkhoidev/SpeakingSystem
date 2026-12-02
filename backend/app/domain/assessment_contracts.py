@@ -60,6 +60,7 @@ class TranscriptPhoneme(BaseModel):
     phoneme: str
     accuracy_score: float
     error_type: str | None = None
+    heard: str | None = None  # ARPAbet phone the model heard instead, if mispronounced
 
 
 class TranscriptWord(BaseModel):

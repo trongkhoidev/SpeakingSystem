@@ -79,6 +79,8 @@ class GopEvaluator:
                 word.phonemes, raw = score_word(logp[max(0, start - padding):end + padding],
                                                 [p.rstrip("012") for p in phones],
                                                 model.phones, model.blank, self.config, restrict=restrict)
+                for detail, phone in zip(word.phonemes, phones):
+                    detail.phoneme = phone  # keep CMUdict stress digit so the UI can mark stress
                 alignment.append(dict(index=index, word=word.word, start=start * FRAME_SECONDS,
                                       end=end * FRAME_SECONDS))
                 gop.append(dict(index=index, word=word.word, phonemes=raw))

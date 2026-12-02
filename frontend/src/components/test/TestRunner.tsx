@@ -14,6 +14,7 @@ import { recordingFailure, submitRecording, type RecordingFailure } from '@/lib/
 import { AssessmentRetry } from '@/components/feedback/AssessmentRetry';
 import { motion } from 'framer-motion';
 import { ProfessionalModals } from '../shared/ProfessionalModals';
+import { cn } from '@/lib/utils';
 
 /*
  * EXAM FLOW:
@@ -294,9 +295,9 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
   const pulseScale = 1 + (volume / 255) * 1.2;
 
   return (
-    <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 16px' }} className="animate-in fade-in duration-500">
+    <div style={{ maxWidth: 1500, margin: '0 auto', padding: '0 16px' }} className="animate-in fade-in duration-500">
       {/* ── Progress ── */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 32 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 20 }}>
         <div style={{ display: 'flex', gap: 4, flex: 1 }}>
           {questions.map((_, i) => (
             <div key={i} style={{
@@ -311,8 +312,20 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
         </span>
       </div>
 
+      {/* ── Question: its own section, one line on wide screens ── */}
+      {['READING_QUESTION', 'READY_TO_ANSWER', 'USER_SPEAKING'].includes(testState) && (
+        <section className="mb-5 flex items-center gap-4 rounded-3xl border border-slate-200 bg-white px-5 py-4 shadow-sm md:px-8 md:py-6">
+          <div className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl', testState === 'READING_QUESTION' ? 'bg-[#EEF0FD] text-[#4361EE] animate-pulse' : 'bg-slate-50 text-slate-400')}>
+            <Volume2 className="h-5 w-5" />
+          </div>
+          <h2 className="flex-1 font-heading text-[22px] font-black leading-snug text-slate-900 md:text-[28px]">
+            {currentQuestion.question_text}
+          </h2>
+        </section>
+      )}
+
       {/* ── Main ── */}
-      <div style={{ minHeight: 480, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+      <div className="rounded-3xl border border-slate-200 bg-white px-6 py-10 shadow-sm" style={{ minHeight: 420, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
 
         {/* READING QUESTION */}
         {testState === 'READING_QUESTION' && (
@@ -325,9 +338,6 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
               <Volume2 style={{ width: 36, height: 36, color: '#4361EE' }} />
               <div style={{ position: 'absolute', inset: -4, borderRadius: '50%', border: '2px solid rgba(67,97,238,0.15)', animation: 'ping 1.5s infinite' }} />
             </div>
-            <h2 style={{ fontSize: 24, fontWeight: 700, color: '#1A1D2B', lineHeight: 1.6, fontStyle: 'italic', marginBottom: 16, fontFamily: 'Outfit, sans-serif' }}>
-              "{currentQuestion.question_text}"
-            </h2>
             <p style={{ fontSize: 13, fontWeight: 700, color: '#4361EE', textTransform: 'uppercase', letterSpacing: '0.15em', animation: 'pulse 2s infinite' }}>
               🔊 Giám khảo đang đọc câu hỏi...
             </p>
@@ -337,9 +347,6 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
         {/* READY TO ANSWER */}
         {testState === 'READY_TO_ANSWER' && (
           <div style={{ textAlign: 'center', maxWidth: 560 }}>
-            <h2 style={{ fontSize: 22, fontWeight: 700, color: '#1A1D2B', lineHeight: 1.5, fontStyle: 'italic', marginBottom: 8, fontFamily: 'Outfit, sans-serif' }}>
-              "{currentQuestion.question_text}"
-            </h2>
             <p style={{ fontSize: 13, color: '#64748B', marginBottom: 36, fontWeight: 600 }}>
               Nhấn nút Mic bên dưới hoặc phím <strong>Space</strong> để bắt đầu trả lời
             </p>
@@ -400,10 +407,7 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
 
         {/* USER SPEAKING */}
         {testState === 'USER_SPEAKING' && (
-          <div style={{ width: '100%', maxWidth: 560, textAlign: 'center' }}>
-            <p style={{ fontSize: 15, fontWeight: 600, color: '#374151', fontStyle: 'italic', marginBottom: 20, opacity: 0.7 }}>
-              "{currentQuestion.question_text}"
-            </p>
+          <div style={{ width: '100%', maxWidth: 800, textAlign: 'center' }}>
             {currentQuestion.part === 2 && cueCard && (
               <div style={{ opacity: 0.3, transform: 'scale(0.9)', marginBottom: 16 }}><CueCard topic={cueCard.topic} bullets={cueCard.bullets} /></div>
             )}

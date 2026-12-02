@@ -478,10 +478,10 @@ export function PracticeModePage() {
     const progress = ((activeIndex + 1) / questions.length) * 100;
 
     return (
-      <div className="relative w-full min-h-screen bg-white flex flex-col overflow-hidden font-sans">
+      <div className="relative w-full min-h-screen bg-slate-50 flex flex-col font-sans">
 
         {/* HEADER */}
-        <header className="px-8 py-6 flex items-center justify-between z-20">
+        <header className="w-full max-w-[1500px] mx-auto px-4 md:px-8 py-4 flex items-center justify-between gap-4 z-20">
           <button
             onClick={() => setView('input')}
             className="w-12 h-12 flex items-center justify-center text-slate-900 hover:bg-slate-100 rounded-full transition-all group"
@@ -506,126 +506,111 @@ export function PracticeModePage() {
           </button>
         </header>
 
-        {/* MAIN CONTENT AREA */}
-        <main className="flex-1 w-full px-8 pt-8 md:pt-16 pb-12 flex justify-center items-start">
-          
-          <div className="relative w-full max-w-6xl flex justify-center">
-            {/* LEFT ARROW */}
+        {/* MAIN CONTENT AREA: question, answer and feedback as separate sections */}
+        <main className="flex-1 w-full max-w-[1500px] mx-auto px-4 md:px-8 pb-12 space-y-6">
+          {/* Question */}
+          <section className="flex items-center gap-4 rounded-3xl border border-slate-200 bg-white px-5 py-4 md:px-8 md:py-6 shadow-sm">
             <button
-              disabled={activeIndex === 0}
               onClick={() => setActiveIndex(prev => prev - 1)}
-              className="absolute left-0 lg:left-4 top-1/2 -translate-y-1/2 w-20 h-20 flex items-center justify-center text-slate-900 disabled:opacity-10 hover:scale-110 transition-all z-10"
+              disabled={activeIndex === 0}
+              aria-label="Câu trước"
+              className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-20 transition-colors"
             >
-              <ChevronLeft strokeWidth={4} className="w-16 h-16" />
+              <ChevronLeft strokeWidth={3} className="w-6 h-6" />
             </button>
+            <button
+              onClick={() => speakText(q.question_text)}
+              aria-label="Nghe câu hỏi"
+              className="w-11 h-11 shrink-0 rounded-2xl bg-slate-50 flex items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-all border border-slate-100"
+            >
+              <Volume2 className="w-5 h-5" />
+            </button>
+            <h2 className="flex-1 text-[22px] md:text-[28px] font-black text-slate-900 leading-snug">
+              {q.question_text}
+            </h2>
+            <button
+              onClick={() => setActiveIndex(prev => prev + 1)}
+              disabled={activeIndex === questions.length - 1}
+              aria-label="Câu tiếp theo"
+              className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 disabled:opacity-20 transition-colors"
+            >
+              <ChevronRight strokeWidth={3} className="w-6 h-6" />
+            </button>
+          </section>
 
-            {/* CENTRAL BORDERED CARD */}
-            <div className="w-full max-w-4xl min-h-[450px] border-[2px] border-slate-900 rounded-[3rem] bg-white relative z-10 flex flex-col items-center justify-center p-12 shadow-sm">
+          {/* Answer: recording, processing, or feedback */}
+          {isProcessingAudio ? (
+            <section className="rounded-3xl border border-slate-200 bg-white py-10 flex justify-center shadow-sm">
+              <AssessmentLoading />
+            </section>
+          ) : q.status === 'pending' ? (
+            <section className="rounded-3xl border border-slate-200 bg-white px-6 py-10 flex justify-center shadow-sm">
+              <div className="flex flex-col items-center gap-3 w-full">
+                <div className="flex flex-col items-center gap-1">
+                  {stream && isRecording && (
+                    <WaveformVisualizer stream={stream} isRecording={isRecording} className="w-64 h-12 mb-1" />
+                  )}
+                  <AudioRecorder
+                    onRecordingComplete={handleRecordingComplete}
+                    onStreamUpdate={handleStreamUpdate}
+                    onTranscriptUpdate={setLiveTranscript}
+                  />
+                </div>
 
-            <div className="text-center space-y-10 w-full">
-              {/* Speaker Button */}
-              <div className="flex justify-center">
-                <button
-                  onClick={() => speakText(q.question_text)}
-                  className="w-12 h-12 rounded-2xl bg-slate-50 flex items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-all group border border-slate-100"
-                >
-                  <Volume2 className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                </button>
-              </div>
-
-              {/* Question Text */}
-              <h2 className="text-[28px] md:text-[34px] font-black text-slate-900 leading-[1.3] max-w-2xl mx-auto">
-                "{q.question_text}"
-              </h2>
-
-              {/* Assessment / Recording Area */}
-              <div className="min-h-[160px] flex flex-col justify-center items-center py-2 transition-all duration-500">
-                {isProcessingAudio ? (
-                  <div className="w-full flex justify-center py-4">
-                    <AssessmentLoading />
-                  </div>
-                ) : q.status === 'pending' ? (
-                  <div className="flex flex-col items-center gap-3 w-full">
-                    <div className="flex flex-col items-center gap-1">
-                      {stream && isRecording && (
-                        <WaveformVisualizer stream={stream} isRecording={isRecording} className="w-64 h-12 mb-1" />
-                      )}
-                      <AudioRecorder
-                        onRecordingComplete={handleRecordingComplete}
-                        onStreamUpdate={handleStreamUpdate}
-                        onTranscriptUpdate={setLiveTranscript}
-                      />
-                    </div>
-
-                    {failedRecording?.questionId === q.id && !isRecording && (
-                      <AssessmentRetry
-                        failure={failedRecording.failure}
-                        onRetry={() => void assessRecording(failedRecording.form, failedRecording.key, failedRecording.questionId)}
-                      />
-                    )}
-                    <AnimatePresence>
-                      {isRecording && liveTranscript && (
-                        <div className="w-full max-w-lg px-6 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-center mt-4">
-                           <p className="text-[17px] leading-relaxed font-semibold text-slate-700 italic">
-                             "{liveTranscript}"
-                           </p>
-                        </div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                ) : (
-                  <div className="mt-8">
-                    <TestFeedbackPanel
-                      feedback={{
-                        ...q.feedback,
-                        overall_band: q.overall_band,
-                        thought_process: q.feedback.thought_process,
-                        content_errors: q.feedback.content_errors
-                      }}
-                      questionText={q.question_text}
-                      footer={(
-                        <div className="flex items-center justify-end gap-4">
-                          <button
-                            onClick={() => setQuestions(prev => prev.map((item, idx) => idx === activeIndex ? { ...item, status: 'pending' } : item))}
-                            className="px-8 py-3 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-xl font-black text-[12px] uppercase tracking-widest transition-all active:scale-95"
-                          >
-                            Luyện tập lại
-                          </button>
-                          <button
-                            onClick={() => {
-                              if (activeIndex < questions.length - 1) setActiveIndex(prev => prev + 1);
-                              else setView('finish');
-                            }}
-                            className="px-8 py-3 bg-blue-900 text-white rounded-xl font-black text-[12px] uppercase tracking-widest transition-all active:scale-95 flex items-center gap-2"
-                          >
-                            {activeIndex < questions.length - 1 ? (
-                              <>
-                                Câu tiếp theo
-                                <ChevronRight className="w-4 h-4" />
-                              </>
-                            ) : (
-                              'Hoàn tất buổi học'
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    />
-                  </div>
+                {failedRecording?.questionId === q.id && !isRecording && (
+                  <AssessmentRetry
+                    failure={failedRecording.failure}
+                    onRetry={() => void assessRecording(failedRecording.form, failedRecording.key, failedRecording.questionId)}
+                  />
                 )}
+                <AnimatePresence>
+                  {isRecording && liveTranscript && (
+                    <div className="w-full max-w-lg px-6 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-center mt-4">
+                       <p className="text-[17px] leading-relaxed font-semibold text-slate-700 italic">
+                         "{liveTranscript}"
+                       </p>
+                    </div>
+                  )}
+                </AnimatePresence>
               </div>
-            </div>
-          </div>
-
-          {/* RIGHT ARROW */}
-          <button
-            disabled={activeIndex === questions.length - 1}
-            onClick={() => setActiveIndex(prev => prev + 1)}
-            className="absolute right-0 lg:right-4 top-1/2 -translate-y-1/2 w-20 h-20 flex items-center justify-center text-slate-900 disabled:opacity-10 hover:scale-110 transition-all z-10"
-          >
-            <ChevronRight strokeWidth={4} className="w-16 h-16" />
-          </button>
-          
-          </div>
+            </section>
+          ) : (
+            <TestFeedbackPanel
+              feedback={{
+                ...q.feedback,
+                overall_band: q.overall_band,
+                thought_process: q.feedback.thought_process,
+                content_errors: q.feedback.content_errors
+              }}
+              questionText={q.question_text}
+              footer={(
+                <div className="flex items-center justify-end gap-4">
+                  <button
+                    onClick={() => setQuestions(prev => prev.map((item, idx) => idx === activeIndex ? { ...item, status: 'pending' } : item))}
+                    className="px-8 py-3 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-xl font-black text-[12px] uppercase tracking-widest transition-all active:scale-95"
+                  >
+                    Luyện tập lại
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (activeIndex < questions.length - 1) setActiveIndex(prev => prev + 1);
+                      else setView('finish');
+                    }}
+                    className="px-8 py-3 bg-blue-900 text-white rounded-xl font-black text-[12px] uppercase tracking-widest transition-all active:scale-95 flex items-center gap-2"
+                  >
+                    {activeIndex < questions.length - 1 ? (
+                      <>
+                        Câu tiếp theo
+                        <ChevronRight className="w-4 h-4" />
+                      </>
+                    ) : (
+                      'Hoàn tất buổi học'
+                    )}
+                  </button>
+                </div>
+              )}
+            />
+          )}
         </main>
       </div>
 

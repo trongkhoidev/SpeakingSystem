@@ -540,6 +540,11 @@ class AcousticEvidenceTests(unittest.TestCase):
         untimed = [SimpleNamespace(word="I", accuracy_score=None, error_type=None, phonemes=[])]
         self.assertEqual(color_words(untimed)[0]["color"], "neutral")
 
+    def test_mispronounced_phone_reports_what_was_heard(self):
+        phone = SimpleNamespace(phoneme="AH0", accuracy_score=30.0, errortype="Mispronunciation", heard="IH")
+        word = SimpleNamespace(word="a", accuracy_score=30.0, error_type="Mispronunciation", phonemes=[phone])
+        self.assertEqual(color_words([word])[0]["phonemes"][0]["heard"], "IH")
+
 
 class PronunciationPipelineTests(unittest.IsolatedAsyncioTestCase):
     """Runs the real assessment pipeline with only the external calls stubbed."""
@@ -561,10 +566,10 @@ class PronunciationPipelineTests(unittest.IsolatedAsyncioTestCase):
                 user_id="user-1", question_id=QUESTION_ID,
             )
 
-    async def test_timed_answer_exposes_diagnostics_without_changing_official_band(self):
+    async def test_timed_answer_gets_estimated_band_before_calibration(self):
         result = await self._run(_timed_transcription(0.8))
-        self.assertIsNone(result.band_scores.pronunciation)
-        self.assertEqual(result.overall_band, 6.0)
+        self.assertEqual(result.band_scores.pronunciation, 8.5)  # raw 88, flagged as estimate below
+        self.assertEqual(result.overall_band, 6.5)
         self.assertEqual(result.speech_evidence["pronunciation_score"], 88.0)
         self.assertTrue(result.speech_evidence["diagnostic_only"])
         self.assertEqual(result.azure_pronunciation["accuracy_score"], 80.0)

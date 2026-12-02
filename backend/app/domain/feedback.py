@@ -13,7 +13,8 @@ def color_words(word_details) -> list[dict]:
             "error_type": detail.error_type,
             "note": "Chưa có bằng chứng âm học cho từ này." if score is None else None,
             "phonemes": [
-                {"phoneme": phoneme.phoneme, "accuracy_score": phoneme.accuracy_score, "error_type": phoneme.errortype}
+                {"phoneme": phoneme.phoneme, "accuracy_score": phoneme.accuracy_score, "error_type": phoneme.errortype,
+                 "heard": getattr(phoneme, "heard", None)}
                 for phoneme in detail.phonemes
             ],
         })

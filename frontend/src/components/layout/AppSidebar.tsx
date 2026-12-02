@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { Home, BookOpen, GraduationCap, TrendingUp, Star, ShieldCheck, Wallet } from 'lucide-react';
+import { Home, BookOpen, GraduationCap, TrendingUp, Star, ShieldCheck, Wallet, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth } from '../../lib/auth-context';
 import { useEffect, useState } from 'react';
 import api from '../../lib/api';
@@ -15,7 +15,7 @@ const ADMIN_NAV_ITEMS = [
   { to: '/admin',    label: 'Quản trị hệ thống', icon: ShieldCheck,   end: false },
 ];
 
-export function AppSidebar({ isCollapsed }: { isCollapsed: boolean, onToggle: () => void }) {
+export function AppSidebar({ isCollapsed, onToggle }: { isCollapsed: boolean, onToggle: () => void }) {
   const { user } = useAuth() as any;
   const [stats, setStats] = useState<any>(null);
 
@@ -104,6 +104,7 @@ export function AppSidebar({ isCollapsed }: { isCollapsed: boolean, onToggle: ()
           key={item.to}
           to={item.to}
           end={item.end}
+          title={isCollapsed ? item.label : undefined}
           className={({ isActive }) =>
             `sidebar-item${isActive ? ' active' : ''}`
           }
@@ -122,6 +123,7 @@ export function AppSidebar({ isCollapsed }: { isCollapsed: boolean, onToggle: ()
               key={item.to}
               to={item.to}
               end={item.end}
+              title={isCollapsed ? item.label : undefined}
               className={({ isActive }) =>
                 `sidebar-item admin-item${isActive ? ' active' : ''}`
               }
@@ -183,6 +185,17 @@ export function AppSidebar({ isCollapsed }: { isCollapsed: boolean, onToggle: ()
 
       {/* Push bottom actions down */}
       <div style={{ flex: 1 }} />
+
+      <button
+        type="button"
+        onClick={onToggle}
+        className="sidebar-item"
+        aria-label={isCollapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
+        title={isCollapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
+      >
+        {isCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        {!isCollapsed && <span>Thu gọn</span>}
+      </button>
     </aside>
   );
 }

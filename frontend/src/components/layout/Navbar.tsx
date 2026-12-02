@@ -36,6 +36,7 @@ export function Navbar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
         <button 
           onClick={onToggleSidebar}
+          aria-label="Thu gọn / mở rộng sidebar"
           className="w-10 h-10 rounded-lg hover:bg-slate-50 flex items-center justify-center text-slate-500 transition-colors"
         >
           <Menu size={20} />

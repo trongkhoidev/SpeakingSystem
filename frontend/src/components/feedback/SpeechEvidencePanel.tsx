@@ -26,7 +26,7 @@ export function SpeechEvidencePanel({ results, bandScores }: SpeechEvidencePanel
     { label: "Fluency & Coherence", score: bandScores.FC, icon: Wind, color: "from-blue-500/20 to-blue-400/5", border: "border-blue-500/30", text: "text-blue-400" },
     { label: "Lexical Resource", score: bandScores.LR, icon: BookOpen, color: "from-indigo-500/20 to-indigo-400/5", border: "border-indigo-500/30", text: "text-indigo-400" },
     { label: "Grammatical Accuracy", score: bandScores.GRA, icon: GraduationCap, color: "from-purple-500/20 to-purple-400/5", border: "border-purple-500/30", text: "text-purple-400" },
-    { label: "Pronunciation", score: bandScores.PRON, icon: Smile, color: "from-emerald-500/20 to-emerald-400/5", border: "border-emerald-500/30", text: "text-emerald-400" }
+    { label: results.diagnostic_only ? "Pronunciation (ước tính)" : "Pronunciation", score: bandScores.PRON, icon: Smile, color: "from-emerald-500/20 to-emerald-400/5", border: "border-emerald-500/30", text: "text-emerald-400" }
   ];
 
   const acousticMetrics = [

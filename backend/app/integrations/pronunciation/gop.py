@@ -38,6 +38,6 @@ def score_word(logp, phones, vocabulary, blank, config, restrict=False):
             error = "Omission" if omission else "Mispronunciation"
             if not omission:
                 heard = others[best]
-        details.append(SimpleNamespace(phoneme=phone, accuracy_score=score, errortype=error))
+        details.append(SimpleNamespace(phoneme=phone, accuracy_score=score, errortype=error, heard=heard))
         raw.append(dict(phoneme=phone, score=score, heard=heard, gop=margin, error_type=error))
     return details, raw

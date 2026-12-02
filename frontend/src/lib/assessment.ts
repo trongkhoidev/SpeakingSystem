@@ -5,6 +5,8 @@ export interface TranscriptPhoneme {
   phoneme: string;
   accuracy_score: number;
   error_type?: string | null;
+  /** ARPAbet phone the model heard instead, when mispronounced. */
+  heard?: string | null;
 }
 
 export interface TranscriptWord {

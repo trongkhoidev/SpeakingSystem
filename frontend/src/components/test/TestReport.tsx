@@ -47,7 +47,7 @@ export function TestReport({ date, overallBand, type, results }: TestReportProps
     { label: 'Fluency', score: results?.length ? (results.reduce((acc, r) => acc + (r.fc_band || 0), 0) / results.length).toFixed(1) : '0.0', color: 'text-[#4361EE]' },
     { label: 'Lexical', score: results?.length ? (results.reduce((acc, r) => acc + (r.lr_band || 0), 0) / results.length).toFixed(1) : '0.0', color: 'text-[#7C3AED]' },
     { label: 'Grammar', score: results?.length ? (results.reduce((acc, r) => acc + (r.gra_band || 0), 0) / results.length).toFixed(1) : '0.0', color: 'text-[#F59E0B]' },
-    { label: 'Pronunciation', score: pronBands.length ? (pronBands.reduce((a, b) => a + b, 0) / pronBands.length).toFixed(1) : 'N/A', color: 'text-[#1A8F5C]' },
+    { label: (results ?? []).some(r => (r.speech_evidence ?? r.azure_pronunciation)?.diagnostic_only) ? 'Pronunciation (ước tính)' : 'Pronunciation', score: pronBands.length ? (pronBands.reduce((a, b) => a + b, 0) / pronBands.length).toFixed(1) : 'N/A', color: 'text-[#1A8F5C]' },
   ];
 
   return (
