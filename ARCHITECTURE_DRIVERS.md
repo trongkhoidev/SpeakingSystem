@@ -81,7 +81,7 @@ Hệ thống không được mô tả confidence của ASR là điểm phát âm
 - Backend: Python 3.11, FastAPI, SQLAlchemy/SQL Server; frontend: React/TypeScript.
 - Runtime hiện tại: Railway container và `ffmpeg`.
 - File transcription của OpenAI có giới hạn kích thước; route hiện giới hạn thời lượng 10 phút và cần kiểm tra kích thước ở boundary.
-- Schema database hiện dùng các tên cột legacy như `azure_result`; giữ tương thích trong lần nâng cấp này, đổi tên bằng migration riêng sau.
+- Cột legacy `azure_result` đã được đổi tên thành `speech_diagnostics` và `completeness_score` đã bị xóa bằng Alembic migration `0002`.
 - `whisper-1` có word timestamps nhưng đã deprecated và dự kiến ngừng 2027-02-26. Tích hợp mới dùng `gpt-transcribe`; thiếu timestamps phải được thể hiện là thiếu evidence.
 - Không có credit OpenAI thì request production phải fail rõ ràng; health liveness không đồng nghĩa provider readiness.
 
@@ -111,7 +111,7 @@ Hệ thống không được mô tả confidence của ASR là điểm phát âm
 
 ### AD-05 — Triển khai tương thích ngược trước, migration schema sau
 
-- Chọn: giữ `azure_pronunciation` và `azure_result` trong API/DB ở release này nhưng payload ghi provider thật và `diagnostic_only`.
+- Chọn: giữ khóa `azure_pronunciation` trong API (tương thích frontend và dữ liệu cũ), payload ghi provider thật và `diagnostic_only`; cột DB đã đổi thành `speech_diagnostics` (migration `0002`).
 - Lý do: tránh phá frontend và dữ liệu lịch sử trong cùng một cutover provider.
 - Debt: đổi tên thành `speech_evidence` trong một migration versioned riêng.
 

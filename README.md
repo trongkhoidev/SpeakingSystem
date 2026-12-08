@@ -156,13 +156,23 @@ pip install -r requirements.txt
 cp .env.example .env
 # --> Edit .env to add your SQL Server connection string and API keys
 
-# Run database migrations
-python migrate_db.py
+# Apply database migrations (Alembic) and load starter questions (re-runnable)
+alembic upgrade head
+python seed_questions.py
 
-# Start the server
+# Start the server (also runs `alembic upgrade head` on startup)
 python main.py
 # Server will start on http://localhost:8000
 ```
+
+#### Database migrations
+Schema changes are managed with Alembic (`backend/alembic`, config in `backend/alembic.ini`; the URL is built from `app.core.config.settings`).
+* Apply: `alembic upgrade head` (the app also does this on every boot and refuses to start if a migration fails).
+* New change: `alembic revision -m "message"` and write the upgrade/downgrade by hand.
+* `0001` is an idempotent baseline: it creates missing tables and adds only the missing legacy columns.
+* `0002` renames `azure_result` to `speech_diagnostics` and drops the unused `completeness_score` on `practice_answers` and `test_answers`.
+
+**Production deploy note (one time):** the existing production database has no `alembic_version` table. No manual `alembic stamp` is needed: on first deploy `0001` runs idempotently against it (existing tables and columns are skipped), then `0002` applies. Take a database backup before the first deploy since `0002` drops a column.
 
 ### 3. Frontend Setup
 ```bash

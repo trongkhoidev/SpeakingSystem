@@ -6,6 +6,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 import warnings
 from app.core.config import settings
 from app.routes import main_router
@@ -33,13 +34,18 @@ async def lifespan(app: FastAPI):
     logger.info(f"🌐 Environment: {'Debug' if settings.DEBUG else 'Production'}")
     logger.info(f"🔒 CORS Allowed Origins: {settings.CORS_ORIGINS}")
     
-    # Run database migrations
+    # Apply pending schema migrations; a failure must stop startup.
     try:
-        from migrate_db import migrate
-        migrate()
-        logger.info("✅ Database migration check complete")
-    except Exception as e:
-        logger.error(f"❌ Database migration failed: {e}")
+        from alembic import command
+        from alembic.config import Config
+
+        alembic_cfg = Config(str(Path(__file__).resolve().parent / "alembic.ini"))
+        alembic_cfg.attributes["configure_logger"] = False
+        command.upgrade(alembic_cfg, "head")
+        logger.info("✅ Database migrations up to date")
+    except Exception:
+        logger.exception("❌ Database migration failed; aborting startup")
+        raise
 
     logger.info("✅ App ready — database will connect on first request")
     

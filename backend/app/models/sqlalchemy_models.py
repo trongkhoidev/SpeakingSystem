@@ -121,13 +121,12 @@ class PracticeAnswer(Base):
     duration_seconds = Column(Float, nullable=True)
     
     # Raw AI results (stored as JSON text)
-    azure_result = Column(NVARCHAR_MAX, nullable=True)  # JSON
+    speech_diagnostics = Column(NVARCHAR_MAX, nullable=True)  # JSON (ASR timing/confidence diagnostics)
     llm_result = Column(NVARCHAR_MAX, nullable=True)  # JSON
     
-    # Azure sub-scores (0-100)
+    # Acoustic diagnostic sub-scores (0-100), derived from ASR timing/confidence
     accuracy_score = Column(DECIMAL(5, 1), nullable=True)
     fluency_score = Column(DECIMAL(5, 1), nullable=True)
-    completeness_score = Column(DECIMAL(5, 1), nullable=True)
     prosody_score = Column(DECIMAL(5, 1), nullable=True)
     
     # IELTS Band scores (0-9)
@@ -182,13 +181,12 @@ class TestAnswer(Base):
     audio_blob_url = Column(MSSQL_NVARCHAR(500), nullable=True)
     
     # Raw AI results (JSON)
-    azure_result = Column(NVARCHAR_MAX, nullable=True)
+    speech_diagnostics = Column(NVARCHAR_MAX, nullable=True)  # JSON
     llm_result = Column(NVARCHAR_MAX, nullable=True)
     
-    # Azure sub-scores (0-100)
+    # Acoustic diagnostic sub-scores (0-100), derived from ASR timing/confidence
     accuracy_score = Column(DECIMAL(5, 1), nullable=True)
     fluency_score = Column(DECIMAL(5, 1), nullable=True)
-    completeness_score = Column(DECIMAL(5, 1), nullable=True)
     prosody_score = Column(DECIMAL(5, 1), nullable=True)
     
     # IELTS Band scores (0-9)
