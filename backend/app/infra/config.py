@@ -55,7 +55,10 @@ class Settings(BaseSettings):
     FFPROBE_TIMEOUT_SECONDS: float = 2
     FFMPEG_TIMEOUT_SECONDS: float = 5
     BLOB_TIMEOUT_SECONDS: float = 4
-    RELEVANCE_SIMILARITY_THRESHOLD: float = 0.30
+    # Cosine bands for gemini-embedding-001 (calibrated 2026-12-07): below the first is off-topic,
+    # at or above the second is on-topic, and the band between is decided by an LLM.
+    RELEVANCE_SIMILARITY_THRESHOLD: float = 0.50
+    RELEVANCE_ACCEPT_THRESHOLD: float = 0.65
     CHARGE_OFF_TOPIC: bool = False
     STT_PRICE_USD_PER_MINUTE: float = 0.0045
     LLM_PRICES_USD_PER_MTOKENS: dict[str, tuple[float, float]] = {}
