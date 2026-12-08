@@ -1,16 +1,20 @@
 """Configuration management using environment variables."""
 
 import os
-from pydantic import ConfigDict
-from pydantic_settings import BaseSettings
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
+
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+# Repo-root .env first, backend/.env overrides it; real env vars override both.
+_ENV_FILES = (_BACKEND_DIR.parent / ".env", _BACKEND_DIR / ".env")
 
 
 class Settings(BaseSettings):
     """Application settings."""
     
-    model_config = ConfigDict(
-        env_file=".env",
+    model_config = SettingsConfigDict(
+        env_file=_ENV_FILES,
         extra="allow"  # Allow extra env vars without validation errors
     )
     
@@ -25,7 +29,10 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
     
     # LLM (Gemini, GPT, or DeepSeek)
-    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "gemini")  # gemini, openai, or deepseek
+    # gemini, openai, deepseek or groq. LLM_PROVIDERS (comma list) is accepted;
+    # its first entry is used when LLM_PROVIDER is not set.
+    LLM_PROVIDER: str = ""
+    LLM_PROVIDERS: str = ""
     GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY")
     OPENAI_API_KEY: Optional[str] = os.getenv("OPENAI_API_KEY")
     OPENAI_TRANSCRIPTION_MODEL: str = os.getenv("OPENAI_TRANSCRIPTION_MODEL", "gpt-transcribe")
@@ -82,7 +89,7 @@ class Settings(BaseSettings):
             "https://speakingsystem.up.railway.app",
         ]
         
-        env_frontend = os.getenv("FRONTEND_URL")
+        env_frontend = self.FRONTEND_URL
         if env_frontend:
             origins.append(env_frontend)
             # Add version without trailing slash if present
@@ -94,4 +101,13 @@ class Settings(BaseSettings):
         return list(set(origins))  # Remove duplicates
 
 
+def _resolve_llm_provider(s: Settings) -> str:
+    if s.LLM_PROVIDER:
+        return s.LLM_PROVIDER.strip().lower()
+    first = next((p.strip().lower() for p in s.LLM_PROVIDERS.split(",") if p.strip()), "")
+    return first or "gemini"
+
+
 settings = Settings()
+settings.LLM_PROVIDER = _resolve_llm_provider(settings)
+
