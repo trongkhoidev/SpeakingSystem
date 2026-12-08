@@ -110,17 +110,10 @@ class AssessmentService:
         # This deliberately does not claim phoneme-level pronunciation accuracy.
         speech_evidence = AcousticService.assess(transcription_result, duration)
 
-        # 5. Stage 2: LLM analysis (needs acoustic brief for context)
-        acoustic_brief = {
-            "clarity_proxy": speech_evidence.accuracy_score,
-            "fluency_proxy": speech_evidence.fluency_score,
-            "prosody_proxy": speech_evidence.prosody_score,
-            "diagnostic_only": True,
-        }
-        
+        # 5. Stage 2: LLM analysis (transcript only; acoustic proxies are diagnostic)
         logger.info("Starting LLM Stage 2 Analysis...")
         feedback_json = await self.llm_service.analyze_comprehensive_stage2(
-            question_text, transcript, acoustic_brief
+            question_text, transcript
         )
         logger.info(f"LLM Stage 2 Analysis Complete. Keys returned: {list(feedback_json.keys())}")
         

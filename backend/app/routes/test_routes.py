@@ -132,4 +132,4 @@ async def get_exam_sets(
     db: Session = Depends(get_db)
 ):
     """Get all available pre-built exam sets."""
-    return db.query(ExamSet).filter(ExamSet.is_active == True).all()
+    return db.query(ExamSet).filter(ExamSet.is_active.is_(True)).all()

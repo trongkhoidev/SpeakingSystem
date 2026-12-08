@@ -728,7 +728,7 @@ def get_question_bank(
 ):
     """Get all questions in the bank for admin to pick from when building exam sets."""
     check_admin(admin_user)
-    from app.models.sqlalchemy_models import Question, Topic
+    from app.models.sqlalchemy_models import Question
     
     questions = db.query(Question).order_by(Question.part, Question.id).all()
     result = []
@@ -762,11 +762,11 @@ def batch_add_to_bank(
         raise HTTPException(status_code=400, detail="Missing questions or part")
     
     added_count = 0
-    for text in questions_texts:
-        if not text.strip():
+    for q_text in questions_texts:
+        if not q_text.strip():
             continue
         q = Question(
-            question_text=text.strip(),
+            question_text=q_text.strip(),
             part=part,
             topic_id=topic_id
         )

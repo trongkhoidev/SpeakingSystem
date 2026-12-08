@@ -17,7 +17,7 @@ class GatekeeperService {
   - _llm_reasoning(question, transcript, base_score): Tuple[bool, int]
 }
 class LLMService {
-  + analyze_comprehensive_stage2(question, transcript, azure_brief): Dict
+  + analyze_comprehensive_stage2(question, transcript): Dict
 }
 class ScoringService {
   {static} + calculate_pronunciation_band(...): float

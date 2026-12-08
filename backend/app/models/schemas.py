@@ -68,20 +68,6 @@ class Question(QuestionBase):
         from_attributes = True
 
 
-class CustomQuestionBase(BaseModel):
-    question_text: str
-    part: int
-
-
-class CustomQuestion(CustomQuestionBase):
-    id: str
-    user_id: str
-    created_at: Optional[str] = None
-
-    class Config:
-        from_attributes = True
-
-
 class TestSessionBase(BaseModel):
     examiner_voice: Optional[str] = None
     question_count: Optional[int] = None

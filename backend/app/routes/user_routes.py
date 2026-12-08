@@ -1,13 +1,12 @@
 """User routes — dashboard data and practice history."""
 
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
-from typing import Any, Dict, List
+from typing import Any, Dict
 from ..core.database import get_db
 from ..routes.auth_routes import get_current_user
-from ..models.sqlalchemy_models import User, PracticeAnswer, Question
+from ..models.sqlalchemy_models import User
 from ..services.dashboard_service import DashboardService
 
 logger = logging.getLogger(__name__)
@@ -36,38 +35,4 @@ async def get_dashboard_data(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to fetch dashboard"
-        )
-
-
-@router.get("/history", response_model=List[Dict[str, Any]])
-async def get_user_history(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-    limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0)
-):
-    """Fetch recent practice history for the user with pagination."""
-    
-    try:
-        answers = db.query(PracticeAnswer).join(
-            Question, PracticeAnswer.question_id == Question.id
-        ).filter(
-            PracticeAnswer.session.has(user_id=current_user.id)
-        ).order_by(desc(PracticeAnswer.created_at)).offset(offset).limit(limit).all()
-        
-        return [
-            {
-                "id": str(a.id),
-                "question_text": a.question.question_text if a.question else "Custom question",
-                "overall_band": float(a.overall_band) if a.overall_band else None,
-                "created_at": str(a.created_at),
-                "part": a.question.part if a.question else None
-            }
-            for a in answers
-        ]
-    except Exception:
-        logger.exception("Failed to fetch history")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to fetch history"
         )

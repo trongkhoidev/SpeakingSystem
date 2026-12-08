@@ -5,10 +5,9 @@ import numpy as np
 from typing import Tuple
 from google import genai
 from app.core.config import settings
+from app.services.llm_service import LLMService
 
 logger = logging.getLogger(__name__)
-
-from app.services.llm_service import LLMService
 
 class GatekeeperService:
     """

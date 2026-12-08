@@ -63,7 +63,7 @@ async def get_current_user(
         
     try:
         user = db.query(User).filter(User.id == user_id).first()
-    except OperationalError as e:
+    except OperationalError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Authentication service temporarily unavailable: cannot reach database.",
@@ -231,7 +231,6 @@ async def guest_login(request: Request, db: Session = Depends(get_db)):
         )
 
     # Check if trial exists and has remaining quota
-    from app.services.trial_service import TrialService
     trial = TrialService.get_or_create_trial(
         db, 
         fingerprint, 

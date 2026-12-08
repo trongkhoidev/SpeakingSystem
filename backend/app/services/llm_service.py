@@ -30,9 +30,12 @@ class LLMService:
         self,
         question: str,
         transcript: str,
-        azure_brief: Dict[str, Any] = None
     ) -> Dict[str, Any]:
-        """Stage 2: Comprehensive IELTS Assessment."""
+        """Stage 2: Comprehensive IELTS Assessment.
+
+        Grades FC/LR/GRA from the transcript only. Acoustic proxies are
+        diagnostic and deliberately not fed to the LLM.
+        """
         
         # IELTS Knowledge Base (Detailed Band Descriptors)
         band_descriptors_detailed = """

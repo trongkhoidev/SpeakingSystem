@@ -1,0 +1,11 @@
+target-version = "py311"
+line-length = 120
+extend-exclude = ["venv", ".venv"]
+
+[lint]
+# Pyflakes (F), pycodestyle errors (E), bare-except (E722), import sorting is left off to keep diffs small.
+select = ["E", "F"]
+ignore = ["E501", "E701"]  # long prompt strings are intentional; one-line ifs are existing style
+
+[lint.per-file-ignores]
+"init_db.py" = ["F401"]  # model imports register tables on Base.metadata

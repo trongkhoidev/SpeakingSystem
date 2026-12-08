@@ -4,7 +4,6 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from sqlalchemy.orm import Session
 from typing import Optional
 import logging
-from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.routes.auth_routes import get_current_user
@@ -97,40 +96,6 @@ async def assess_speech(
         raise
     except Exception as e:
         logger.error(f"Speech processing failed: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-class ExplainMoreRequest(BaseModel):
-    """Request model for the Explain More endpoint."""
-    answer_id: str
-    criterion: str  # "fluency_coherence" | "lexical_resource" | "grammatical_accuracy" | "pronunciation"
-    original_reasoning: str
-    transcript: str
-
-
-@router.post("/explain-more")
-async def explain_more(
-    request: ExplainMoreRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """
-    Deeper AI analysis for one criterion.
-    Sends the original reasoning + transcript to Gemini for a more detailed explanation.
-    Returns Vietnamese explanation with examples and suggestions.
-    """
-    from app.services.llm_service import LLMService
-    
-    try:
-        llm_service = LLMService()
-        result = await llm_service.explain_more(
-            criterion=request.criterion,
-            original_reasoning=request.original_reasoning,
-            transcript=request.transcript
-        )
-        return result
-    except Exception as e:
-        logger.error(f"Explain more failed: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 

@@ -7,7 +7,6 @@ import uuid
 from ..core.database import Base
 
 from sqlalchemy.dialects.mssql import NVARCHAR as MSSQL_NVARCHAR
-from ..core.database import Base
 
 # Map to NVARCHAR(MAX) for SQL Server
 NVARCHAR_MAX = MSSQL_NVARCHAR(None)
