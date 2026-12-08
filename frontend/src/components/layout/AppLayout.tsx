@@ -18,7 +18,7 @@ export function AppLayout({ children }: AppLayoutProps) {
 
       {/* ── 2. Body: Sidebar (240px) + Main (flex:1) ── */}
       <div className="app-body">
-        <AppSidebar isCollapsed={isSidebarCollapsed} onToggle={() => setIsSidebarCollapsed(!isSidebarCollapsed)} />
+        <AppSidebar isCollapsed={isSidebarCollapsed} />
         <main className="app-main">
           <div className="page-enter">
             {children || <Outlet />}

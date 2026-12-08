@@ -246,7 +246,7 @@ export function PracticeModePage() {
       const lower = text.toLowerCase();
       if (lower.includes('part 2') || lower.includes('describe a') || lower.includes('describe an')) part = 2;
       if (lower.includes('part 3')) part = 3;
-      const cleanText = text.replace(/^(\d+[.):\-]\s*|part\s*\d+:?\s*)/i, '').trim() || text;
+      const cleanText = text.replace(/^(\d+[.):-]\s*|part\s*\d+:?\s*)/i, '').trim() || text;
       return { text: cleanText, part };
     });
 

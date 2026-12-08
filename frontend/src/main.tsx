@@ -41,7 +41,7 @@ const LoadingScreen = () => (
 );
 
 const AdminRedirect = () => {
-  const { user, isAdmin } = useAuth();
+  const { isAdmin } = useAuth();
   if (isAdmin) return <Navigate to="/admin" replace />;
   return <DashboardPage />;
 };

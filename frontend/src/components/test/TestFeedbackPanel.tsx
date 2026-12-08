@@ -18,7 +18,6 @@ interface TestFeedbackPanelProps {
 
 export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
   feedback,
-  questionText,
   audioUrl,
   className,
   footer

@@ -12,7 +12,7 @@ export function WaveformVisualizer({ stream, className, isRecording = false }: W
   const [waveformData, setWaveformData] = useState<number[]>(new Array(48).fill(0));
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef     = useRef<AnalyserNode | null>(null);
-  const animationIdRef  = useRef<number>();
+  const animationIdRef  = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!stream || !isRecording) {

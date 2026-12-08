@@ -57,7 +57,7 @@ function parseCueCard(q: Question) {
   return null;
 }
 
-export function TestRunner({ sessionId, config, questions, onComplete }: TestRunnerProps) {
+export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps) {
   const [idx, setIdx] = useState(0);
   const [testState, setTestState] = useState<TestState>('READING_QUESTION');
   const [countdown, setCountdown] = useState(0);

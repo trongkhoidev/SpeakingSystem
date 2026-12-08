@@ -42,9 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        console.log('[AuthContext] Fetching user profile...');
         const response = await api.get('/auth/me');
-        console.log('[AuthContext] User profile loaded:', response.data.email, 'Role:', response.data.role);
         setUser(response.data);
       } catch (error) {
         console.error('[AuthContext] Failed to fetch user:', error);
@@ -61,7 +59,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       setLoading(true);
       setError(null);
-      console.log('[AuthContext] Attempting Google login...');
       const fingerprint = await getDeviceFingerprint();
       const response = await api.post('/auth/google', 
         { id_token: idToken },
@@ -69,7 +66,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       const { access_token, user: userData } = response.data;
       
-      console.log('[AuthContext] Login success. User:', userData.email, 'Role:', userData.role);
       
       localStorage.setItem('token', access_token);
       setToken(access_token);

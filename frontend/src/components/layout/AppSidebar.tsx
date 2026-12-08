@@ -15,7 +15,7 @@ const ADMIN_NAV_ITEMS = [
   { to: '/admin',    label: 'Quản trị hệ thống', icon: ShieldCheck,   end: false },
 ];
 
-export function AppSidebar({ isCollapsed, onToggle }: { isCollapsed: boolean, onToggle: () => void }) {
+export function AppSidebar({ isCollapsed }: { isCollapsed: boolean }) {
   const { user } = useAuth() as any;
   const [stats, setStats] = useState<any>(null);
 

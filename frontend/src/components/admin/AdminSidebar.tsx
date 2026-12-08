@@ -19,7 +19,7 @@ const ADMIN_NAV_ITEMS = [
   { to: '/admin/exam-sets',label: 'Quản lý bộ đề',     icon: FileText,        end: false },
 ];
 
-export function AdminSidebar({ isCollapsed, onToggle }: { isCollapsed: boolean, onToggle: () => void }) {
+export function AdminSidebar({ isCollapsed }: { isCollapsed: boolean }) {
   const { user } = useAuth() as any;
   const [stats, setStats] = useState<any>(null);
 

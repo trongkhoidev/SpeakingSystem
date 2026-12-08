@@ -469,7 +469,7 @@ function UserDetailPanel({ userId, onClose, onUpdate, activeTab, pendingRequest 
               <Clock size={16} />
               <span style={{ fontSize: 13, fontWeight: 800 }}>Yêu cầu nạp Token</span>
             </div>
-            <div style={{ spaceY: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                 <span style={{ color: '#9A3412' }}>Email người dùng:</span>
                 <span style={{ fontWeight: 800, color: '#1A1D2B' }}>{pendingRequest.user_email || 'N/A'}</span>

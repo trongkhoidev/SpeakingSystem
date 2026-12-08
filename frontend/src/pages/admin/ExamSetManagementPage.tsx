@@ -176,16 +176,6 @@ export function ExamSetManagementPage() {
     }
   };
 
-  const handleToggleActive = async (es: ExamSetData) => {
-    try {
-      await api.put(`/admin/exam-sets/${es.id}`, { is_active: !es.is_active });
-      toast.success(es.is_active ? 'Đã ẩn bộ đề' : 'Đã kích hoạt bộ đề');
-      fetchExamSets();
-    } catch (e) {
-      toast.error('Lỗi cập nhật trạng thái');
-    }
-  };
-
   // Question Management Logic
   const handleSaveQuestion = async () => {
     if (!qFormText.trim()) return toast.error('Nội dung câu hỏi không được để trống');

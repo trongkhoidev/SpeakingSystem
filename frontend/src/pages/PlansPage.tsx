@@ -80,8 +80,7 @@ export function PlansPage() {
     if (!selectedPlan || !transferRef) return;
     setIsSubmitting(true);
     try {
-      const totalPrice = calculatePrice(selectedPlan);
-      const res = await api.post(`/billing/subscribe/${selectedPlan.code}`, null, {
+      await api.post(`/billing/subscribe/${selectedPlan.code}`, null, {
         params: { 
           transfer_ref: transferRef, 
           note: `${DURATIONS[billingCycle].label} Plan - QR Payment`,

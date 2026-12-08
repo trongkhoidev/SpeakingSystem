@@ -20,7 +20,6 @@ export function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
   }
 
   if (!isAuthenticated) {
-    console.log('[ProtectedRoute] Not authenticated, redirecting to login. From:', location.pathname);
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
