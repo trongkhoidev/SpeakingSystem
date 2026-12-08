@@ -1,0 +1,128 @@
+@startuml 11-c4-code-assessment
+!include _c4style.iuml
+top to bottom direction
+skinparam classAttributeIconSize 0
+title Code [C4 Level 4, selected classes] - Assessment Orchestrator
+hide empty members
+hide circle
+class AssessmentService {
+  + run_assessment_pipeline(...): IELTSAssessmentResult
+  - _generate_color_coded_transcript(word_details): list
+}
+class WhisperService {
+  + transcribe(...): TranscriptionResponse
+}
+class GatekeeperService {
+  + check_relevance(question, transcript): Tuple[bool, int]
+  - _llm_reasoning(question, transcript, base_score): Tuple[bool, int]
+}
+class LLMService {
+  + analyze_comprehensive_stage2(question, transcript, azure_brief): Dict
+}
+class ScoringService {
+  {static} + calculate_pronunciation_band(...): float
+  {static} + calculate_overall_band(band_scores): float
+}
+class BlobService {
+  + upload_audio(audio_data, filename): Optional[str]
+  + get_signed_url(blob_name, expiry_minutes): Optional[str]
+}
+class AudioPreprocessor {
+  {static} + get_audio_duration(audio_data): float
+  {static} + process_to_wav(audio_data): bytes
+}
+class AcousticService {
+  {static} + assess(transcription, fallback_duration)
+}
+class TranscriptionResponse {
+  transcript: str
+  confidence: float
+  words: List[dict]
+  segments: List[dict]
+  provider: str
+  model: str
+}
+class IELTSAssessmentResult {
+  student_transcript: str
+  is_relevant: bool
+  azure_pronunciation: Dict
+  feedback_json: Dict
+  band_scores: BandScores
+  overall_band: float
+  audio_url: Optional[str]
+}
+class BandScores {
+  fluency_coherence: float [FC]
+  lexical_resource: float [LR]
+  grammatical_accuracy: float [GRA]
+  pronunciation: float [PRON]
+}
+' AssessmentService *-- WhisperService : owns whisper_service
+AssessmentService *-- WhisperService : R01: Owns transcriber
+' AssessmentService *-- GatekeeperService : owns gatekeeper_service
+AssessmentService *-- GatekeeperService : R02: Owns gatekeeper
+' AssessmentService *-- LLMService : owns llm_service
+AssessmentService *-- LLMService : R03: Owns evaluator
+' AssessmentService *-- ScoringService : owns scoring_service
+AssessmentService *-- ScoringService : R04: Owns scorer
+' AssessmentService *-- BlobService : owns blob_service
+AssessmentService *-- BlobService : R05: Owns storage
+' GatekeeperService *-- LLMService : owns a separate llm_service
+GatekeeperService *-- LLMService : R06: Owns evaluator
+' AssessmentService ..> AudioPreprocessor : validates / normalizes
+AssessmentService ..> AudioPreprocessor : R07: Normalizes
+' AssessmentService ..> AcousticService : derives diagnostics
+AssessmentService ..> AcousticService : R08: Diagnoses
+' WhisperService ..> TranscriptionResponse : returns
+WhisperService ..> TranscriptionResponse : R09: Returns transcript
+' AcousticService ..> TranscriptionResponse : reads
+AcousticService ..> TranscriptionResponse : R10: Reads transcript
+' AssessmentService ..> IELTSAssessmentResult : returns
+AssessmentService ..> IELTSAssessmentResult : R11: Returns result
+' IELTSAssessmentResult *-- BandScores : contains
+IELTSAssessmentResult *-- BandScores : R12: Contains bands
+' ScoringService ..> BandScores : averages criteria
+ScoringService ..> BandScores : R13: Averages bands
+note bottom of AssessmentService
+  Scope: selected classes and methods, not a full class inventory.
+  Service classes: backend/app/services/*.py
+  Models: backend/app/models/audio.py and assessment.py
+  Some parameters, async markers, defaults and annotations omitted for readability.
+  Persistence uses the caller's SQLAlchemy Session and ORM models.
+end note
+' Layout only: hidden links do not represent dependencies.
+AudioPreprocessor -[hidden]right- WhisperService
+WhisperService -[hidden]right- GatekeeperService
+GatekeeperService -[hidden]right- AcousticService
+AcousticService -[hidden]right- LLMService
+LLMService -[hidden]right- ScoringService
+ScoringService -[hidden]right- BlobService
+legend bottom left
+<size:13><b>Code View: Assessment Orchestrator</b></size>
+<size:9>Scope: Assessment Orchestrator (AssessmentService), with collaborator classes and result types. Python / UML class view.</size>
+
+<size:9>Read top to bottom. Rxx identifies a dependency, not execution order.</size>
+<size:9>Blue: in scope | Grey: external | Green: person | Dashed arrow: source uses target</size>
+<size:9>Boxes are Python classes: name, then selected fields / methods; + public, - internal; underline = static.</size>
+<size:9>Solid diamond = ownership; dotted arrow = use; arrowhead points to dependency. Box size fits text.</size>
+<size:9>AssessmentService is the class in scope; other service classes are collaborator references; DTOs are result types.</size>
+<size:9>IELTS = International English Language Testing System; DTO = data transfer object; ORM = object-relational mapping.</size>
+<size:9>FC = fluency and coherence; LR = lexical resource; GRA = grammatical range and accuracy; PRON = pronunciation.</size>
+<size:9>LLM = large language model; SQL = Structured Query Language; WAV = waveform audio.</size>
+
+|= ID |= Source → Target |= Relationship |= Technology |
+| R01 | AssessmentService → WhisperService | owns whisper_service | — |
+| R02 | AssessmentService → GatekeeperService | owns gatekeeper_service | — |
+| R03 | AssessmentService → LLMService | owns llm_service | — |
+| R04 | AssessmentService → ScoringService | owns scoring_service | — |
+| R05 | AssessmentService → BlobService | owns blob_service | — |
+| R06 | GatekeeperService → LLMService | owns a separate llm_service | — |
+| R07 | AssessmentService → AudioPreprocessor | validates / normalizes | — |
+| R08 | AssessmentService → AcousticService | derives diagnostics | — |
+| R09 | WhisperService → TranscriptionResponse | returns | — |
+| R10 | AcousticService → TranscriptionResponse | reads | — |
+| R11 | AssessmentService → IELTSAssessmentResult | returns | — |
+| R12 | IELTSAssessmentResult → BandScores | contains | — |
+| R13 | ScoringService → BandScores | averages criteria | — |
+endlegend
+@enduml

@@ -1,0 +1,86 @@
+@startuml 12-c4-dynamic-assessment
+!include _c4style.iuml
+title Dynamic View - Registered Learner Practice Assessment
+actor "Learner\n[Person]" as user #EAF4E5
+participant "Web App\n[Container: React]" as spa
+participant "Practice API\n[Component: speech_routes]" as routes
+participant "Tokens\n[Component: TokenService]" as tokens
+participant "Assessment\n[Component: AssessmentService]" as assess
+participant "Audio Normalization\n[Component: AudioPreprocessor]" as prep
+participant "Transcription\n[Component: WhisperService]" as stt
+participant "Relevance Gate\n[Component: GatekeeperService]" as gate
+participant "Diagnostics / Evaluation / Scoring\n[Components: AcousticService, LLMService, ScoringService]" as analysis
+participant "Recording Storage\n[Component: BlobService]" as blobs
+database "Application Database\n[Container: SQL Server]" as db
+participant "AI Providers\n[External Software Systems]" as ai #EEEEEE
+database "Recording Store\n[Container: Azure Blob]" as store
+user -> spa : 1. Record and submit answer
+spa -> routes : 2. POST /api/v1/speech/assess\n[HTTP(S): multipart + JWT]
+routes -> db : 3. Resolve authenticated user and wallet [SQLAlchemy]
+routes -> tokens : 4. Consume configured practice_cost [Python call]
+tokens -> db : 5. Check wallet / plan and quota [SQLAlchemy]
+alt Insufficient tokens
+  routes --> spa : 6a. HTTP 402; pipeline is not invoked
+else Sufficient tokens
+  tokens -> db : 6b. Deduct and commit tokens [SQLAlchemy]
+  routes -> db : 6c. Create and commit PracticeSession [SQLAlchemy]
+  routes -> assess : 7. run_assessment_pipeline(..., db) [async Python]
+  assess -> prep : 8. Validate duration; normalize to 16 kHz mono WAV
+  alt Duration outside 1-600 seconds / invalid audio
+    assess --> routes : 9a. Validation error
+    routes --> spa : 10a. Error response; no token refund in this path
+  else Valid audio
+    assess -> stt : 9b. Transcribe WAV with question context
+    stt -> ai : 10b. OpenAI audio transcription [HTTPS]
+    ai --> stt : 11. Transcript and available evidence
+    stt --> assess : 12. Normalized TranscriptionResponse
+    alt Missing / too-short transcript
+      assess --> routes : 13a. HTTP 400: no speech detected
+      routes --> spa : 14a. Error response
+    else Usable transcript
+      assess -> gate : 13b. Check relevance
+      gate -> ai : 14b. Gemini embeddings; configured LLM reasoning if needed [HTTPS]
+      gate --> assess : 15. is_relevant, relevance_score
+      alt Off-topic answer
+        assess --> routes : 16a. Zero-band result; skips evaluation, upload and answer persistence
+        routes --> spa : 17a. HTTP 200 with is_relevant=false
+      else Relevant answer
+        assess -> analysis : 16b. AcousticService.assess(...) [local diagnostic proxies]
+        assess -> analysis : 17b. LLMService.analyze_comprehensive_stage2(...)
+        analysis -> ai : 18. Configured LLM language evaluation [HTTPS]
+        ai --> analysis : 19. FC / LR / GRA feedback
+        analysis --> assess : 20. Evaluation result
+        assess -> analysis : 21. ScoringService: diagnostic pronunciation and overall band
+        assess -> blobs : 22. upload_audio(normalized WAV, unique name)
+        opt Storage configured and upload succeeds
+          blobs -> store : 23. Upload recording [Azure Blob SDK / HTTPS]
+        end
+        blobs --> assess : 24. Blob name or None
+        assess -> db : 25. Insert and commit PracticeAnswer [SQLAlchemy]
+        assess --> routes : 26. IELTSAssessmentResult (audio_url is blob name or None)
+        routes --> spa : 27. HTTP 200: transcript, diagnostic scores and feedback
+      end
+    end
+  end
+end
+note over routes,db
+  Current behavior: tokens are charged before validation and relevance checking.
+  These branches do not implement an automatic refund.
+  Guest practice uses TrialService and passes db=None to assessment;
+  mock exams charge at /test/start and persist TestAnswer instead.
+end note
+legend bottom left
+<size:13><b>Dynamic View: Registered-user Practice Assessment</b></size>
+<size:9>Scope: one registered learner practice submission. Components execute in the Python / FastAPI Backend API.</size>
+<size:9>Sequence: read top to bottom. Solid arrow = call; dashed arrow = result; numbers identify runtime steps.</size>
+<size:9>Actor = person; rectangle = participant (type in label); cylinder = data store; dotted vertical line = participant lifetime.</size>
+<size:9>alt = mutually exclusive branches; else = alternative branch; opt = conditional block. Box size fits text.</size>
+<size:9>White / blue = application elements; grey fill = external AI providers; green fill = learner.</size>
+<size:9>Web App uses React / TypeScript. API-to-database access uses SQLAlchemy / pyodbc / TDS.</size>
+<size:9>AI providers: OpenAI transcription; Gemini embeddings; configured Gemini / OpenAI / DeepSeek / Groq evaluation.</size>
+<size:9>API = application programming interface; JWT = JSON Web Token; LLM = large language model; JSON = JavaScript Object Notation.</size>
+<size:9>FC = fluency and coherence; LR = lexical resource; GRA = grammatical range and accuracy.</size>
+<size:9>WAV = waveform audio; SDK = software development kit; SQL = Structured Query Language; DB = database.</size>
+<size:9>TDS = Tabular Data Stream; HTTP(S) = HTTP locally / HTTPS when configured; HTTPS = Hypertext Transfer Protocol Secure.</size>
+endlegend
+@enduml

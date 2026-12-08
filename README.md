@@ -21,6 +21,8 @@ Whether users are practicing a topic or taking a timed mock exam, the system eva
 
 ## ⚙️ How It Works (System Architecture)
 
+The current C4 views (Context, Container, Component, Code, Dynamic and Deployment), with source references and editable PlantUML, are in [docs/architecture](docs/architecture/README.md).
+
 The system operates through a sophisticated, multi-stage pipeline:
 
 ### 🏛️ High-Level Architecture Flow

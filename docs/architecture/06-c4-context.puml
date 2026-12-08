@@ -1,0 +1,55 @@
+@startuml 06-c4-context
+!include _c4style.iuml
+title System Context [C4 Level 1] - LexiLearn
+
+person "$el('Learner', 'Person', 'Practises IELTS Speaking, takes mock\nexams and requests plan upgrades.')" as learner
+person "$el('Guest', 'Person', 'Tries limited practice and mock exams\nwithout a Google account.')" as guest
+person "$el('Administrator', 'Person', 'Manages accounts, questions, plans\nand manually approves upgrades.')" as admin
+rectangle "$el('LexiLearn', 'Software System', 'Records answers and provides IELTS-style\nfeedback, diagnostic scores and learning history.')" as lexi
+rectangle "$el('Google Identity', 'External Software System', 'Authenticates Google accounts\nand provides identity verification keys.')" <<ext>> as google
+rectangle "$el('OpenAI', 'External Software System', 'Transcribes recordings; optionally\nprovides language evaluation.')" <<ext>> as openai
+rectangle "$el('Google Gemini', 'External Software System', 'Provides relevance embeddings and\nthe default language evaluation.')" <<ext>> as gemini
+rectangle "$el('DeepSeek / Groq', 'External Software Systems', 'Alternative language evaluation\nproviders selected by configuration.')" <<ext>> as alternatives
+' learner .[norank].> lexi : $rel('Practises, reviews feedback\nand requests upgrades')
+learner .[norank].> lexi : R01: Practises
+' guest .[norank].> lexi : $rel('Uses limited trial sessions')
+guest .[norank].> lexi : R02: Tries sessions
+' admin .[norank].> lexi : $rel('Manages content and accounts;\napproves subscription requests')
+admin .[norank].> lexi : R03: Administers
+' lexi .[norank].> google : $rel('Authenticates learners using')
+lexi .[norank].> google : R04: Authenticates
+' lexi .[norank].> openai : $rel('Transcribes speech; optionally\nevaluates language using')
+lexi .[norank].> openai : R05: Transcribes / evaluates
+' lexi .[norank].> gemini : $rel('Checks relevance and evaluates\nlanguage using')
+lexi .[norank].> gemini : R06: Checks / evaluates
+' lexi .[norank].> alternatives : $rel('Evaluates language using the\nselected provider')
+lexi .[norank].> alternatives : R07: Evaluates
+' Layout only: hidden links do not represent dependencies.
+learner -[hidden]right- guest
+guest -[hidden]right- admin
+google -[hidden]right- openai
+openai -[hidden]right- gemini
+gemini -[hidden]right- alternatives
+guest -[hidden]down- lexi
+lexi -[hidden]down- openai
+legend bottom left
+<size:13><b>System Context View: LexiLearn</b></size>
+<size:9>Scope: LexiLearn and directly connected actors / systems. Data stores are internal details at Level 2.</size>
+
+<size:9>Read top to bottom. Rxx identifies a dependency, not execution order.</size>
+<size:9>Blue: in scope | Grey: external | Green: person | Dashed arrow: source uses target</size>
+<size:9>Boxes: labelled element type; thin rounded frame: scope; cylinder: data store; tabbed box: component.</size>
+<size:9>Solid border: element / scope boundary; box size: text fit only; arrowhead: dependency target.</size>
+<size:9>Browser / terminal icons identify client / server roles; they do not add another element.</size>
+<size:9>IELTS = International English Language Testing System.</size>
+
+|= ID |= Source → Target |= Relationship |= Technology |
+| R01 | Learner → LexiLearn | Practises, reviews feedback and requests upgrades | — |
+| R02 | Guest → LexiLearn | Uses limited trial sessions | — |
+| R03 | Administrator → LexiLearn | Manages content and accounts; approves subscription requests | — |
+| R04 | LexiLearn → Google Identity | Authenticates learners using | — |
+| R05 | LexiLearn → OpenAI | Transcribes speech; optionally evaluates language using | — |
+| R06 | LexiLearn → Google Gemini | Checks relevance and evaluates language using | — |
+| R07 | LexiLearn → DeepSeek / Groq | Evaluates language using the selected provider | — |
+endlegend
+@enduml
