@@ -2,7 +2,6 @@ from azure.storage.blob import BlobServiceClient, generate_blob_sas, BlobSasPerm
 from datetime import datetime, timedelta
 from typing import Optional
 import logging
-import os
 from ..core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -62,19 +61,3 @@ class BlobService:
         except Exception as e:
             logger.error(f"Failed to generate SAS token: {str(e)}")
             return None
-
-    def delete_audio(self, blob_name: str) -> bool:
-        """Deletes a blob from storage."""
-        if not self.blob_service_client:
-            return False
-            
-        try:
-            blob_client = self.blob_service_client.get_blob_client(
-                container=self.container_name, 
-                blob=blob_name
-            )
-            blob_client.delete_blob()
-            return True
-        except Exception as e:
-            logger.error(f"Failed to delete blob: {str(e)}")
-            return False

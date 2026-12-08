@@ -6,25 +6,6 @@ from datetime import datetime
 from uuid import UUID
 
 
-class SpeakingSession(BaseModel):
-    """A collection of speaking questions for a practice session."""
-    id: UUID
-    user_id: str
-    title: str
-    created_at: datetime
-    updated_at: datetime
-
-
-class SpeakingQuestion(BaseModel):
-    """An individual question within a session."""
-    id: UUID
-    session_id: UUID
-    question_text: str
-    part: int
-    order_index: int
-    created_at: datetime
-
-
 class LexicalAnalysis(BaseModel):
     """Lexical Resource analysis from LLM."""
     
@@ -89,12 +70,3 @@ class IELTSAssessmentResult(BaseModel):
     
     # Storage
     audio_url: Optional[str] = None
-
-
-class AssessmentSummary(BaseModel):
-    """Lightweight summary for dashboard display."""
-    
-    id: UUID
-    overall_band: float
-    band_scores: BandScores
-    timestamp: datetime

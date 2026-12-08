@@ -1,14 +1,16 @@
 """User routes — dashboard data and practice history."""
 
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 from ..core.database import get_db
 from ..routes.auth_routes import get_current_user
 from ..models.sqlalchemy_models import User, PracticeAnswer, Question
 from ..services.dashboard_service import DashboardService
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/user", tags=["user"])
 
 
@@ -29,10 +31,11 @@ async def get_dashboard_data(
             "forecast": service.get_forecast_progress(current_user.id, db),
             "heatmap": service.get_heatmap_data(current_user.id, db)
         }
-    except Exception as e:
+    except Exception:
+        logger.exception("Failed to fetch dashboard")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to fetch dashboard: {str(e)}"
+            detail="Failed to fetch dashboard"
         )
 
 
@@ -62,8 +65,9 @@ async def get_user_history(
             }
             for a in answers
         ]
-    except Exception as e:
+    except Exception:
+        logger.exception("Failed to fetch history")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to fetch history: {str(e)}"
+            detail="Failed to fetch history"
         )

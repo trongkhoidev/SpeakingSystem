@@ -2,9 +2,9 @@
 
 from sqlalchemy.orm import Session
 from sqlalchemy import func, desc, distinct, Date, cast
-from datetime import datetime, timedelta, date
+from datetime import timedelta, date
 from typing import List, Dict, Any
-from ..models.sqlalchemy_models import PracticeAnswer, PracticeSession, Question, Topic, User
+from ..models.sqlalchemy_models import PracticeAnswer, PracticeSession, Question
 
 
 class DashboardService:

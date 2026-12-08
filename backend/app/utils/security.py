@@ -1,7 +1,7 @@
 """Security utilities for JWT management."""
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Optional
 from jose import jwt, JWTError
 from app.core.config import settings
 

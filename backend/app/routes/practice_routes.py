@@ -1,13 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List
+import logging
 import uuid
 import json
 from ..core.database import get_db
 from ..routes.auth_routes import get_current_user
-from ..models.sqlalchemy_models import User, PracticeSession, CustomQuestion, PracticeAnswer, Topic, Question
+from ..models.sqlalchemy_models import User, PracticeSession, CustomQuestion, PracticeAnswer, Topic
 from ..models.schemas import TopicWithQuestions
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/practice", tags=["practice"])
 
@@ -51,7 +54,7 @@ async def create_practice_session(
         db.flush() 
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Database error while creating session: {str(e)}")
+        raise HTTPException(status_code=500, detail="Database error while creating session")
 
     # 2. Add Questions
     saved_questions = []
@@ -68,11 +71,11 @@ async def create_practice_session(
     
     try:
         db.commit()
-        print(f"DEBUG: Session and {len(saved_questions)} questions committed successfully")
+        logger.info("Session and %d questions committed successfully", len(saved_questions))
     except Exception as e:
-        print(f"DEBUG: Failed to commit questions: {e}")
+        logger.error("Failed to commit questions: %s", e)
         db.rollback()
-        raise HTTPException(status_code=500, detail=f"Database error while saving questions: {str(e)}")
+        raise HTTPException(status_code=500, detail="Database error while saving questions")
     
     db.refresh(session)
     

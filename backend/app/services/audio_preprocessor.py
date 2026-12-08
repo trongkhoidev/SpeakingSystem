@@ -5,7 +5,6 @@ import os
 import logging
 import subprocess
 from pydub import AudioSegment
-from fastapi import UploadFile
 
 logger = logging.getLogger(__name__)
 

@@ -1,18 +1,13 @@
 """Pydantic schemas for API requests and responses."""
 
 from pydantic import BaseModel, EmailStr
-from typing import Optional, List, Any
-from datetime import datetime
+from typing import Optional, List
 
 
 class UserBase(BaseModel):
     email: EmailStr
     full_name: Optional[str] = None
     avatar_url: Optional[str] = None
-
-
-class UserCreate(UserBase):
-    id: str  # Google Sub ID
 
 
 class User(UserBase):
@@ -114,14 +109,6 @@ class TestStartResponse(BaseModel):
     questions: List[Question]
 
 
-class DashboardResponse(BaseModel):
-    streak: int
-    dailyMission: dict
-    bandEstimate: dict
-    forecast: List[dict]
-    heatmap: List[dict]
-
-
 class UserFeedbackCreate(BaseModel):
     user_id: Optional[str] = None
     rating: int
@@ -135,40 +122,6 @@ class UserFeedback(UserFeedbackCreate):
 
     class Config:
         from_attributes = True
-
-
-class GuestTrialStatus(BaseModel):
-    guest_id: str
-    practice_count: int
-    test_count: int
-    practice_remaining: int
-    test_remaining: int
-
-
-class PlanInfo(BaseModel):
-    code: str
-    name: str
-    monthly_tokens: int
-    practice_cost: int
-    test_start_cost: int
-    daily_trial_bonus: int
-    price_vnd: int
-    bank_account_info: Optional[str] = None
-
-
-class UsageStatus(BaseModel):
-    plan_code: str
-    plan_name: str
-    price_vnd: int
-    token_balance: int
-    monthly_token_used: int
-    monthly_token_limit: int
-    lifetime_token_used: int
-    costs: dict
-    daily_trial_bonus: int
-    social_reward_tokens: int
-    facebook_rewarded: bool
-    x_rewarded: bool
 
 
 class ExamSetBase(BaseModel):

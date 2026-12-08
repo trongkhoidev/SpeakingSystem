@@ -2,8 +2,7 @@
 
 import asyncio
 from google import genai
-from typing import Optional, Dict, Any
-from app.models.assessment import LexicalAnalysis, GrammarAnalysis
+from typing import Dict, Any
 from app.core.config import settings
 import json
 import logging
@@ -27,69 +26,6 @@ class LLMService:
         else:
             self.client = None
     
-    async def analyze_lexical_resource(
-        self,
-        transcript: str,
-        reference_level: str = "IELTS"
-    ) -> LexicalAnalysis:
-        """Analyze lexical resource using the configured LLM provider."""
-        
-        prompt = f"""
-        Analyze the lexical resource (vocabulary) in this IELTS speaking response:
-        "{transcript}"
-        Evaluate on a scale of 0-9 and provide:
-        1. Overall lexical score
-        2. Specific feedback (Tiếng Việt)
-        3. List of Band 8+ vocabulary items found
-        4. Overall variety level (Limited, Adequate, Good, Excellent)
-        Return as JSON with keys: score, feedback, word_list, variety_level
-        """
-        
-        try:
-            if self.provider == "deepseek":
-                res = await self._call_deepseek(prompt)
-                return LexicalAnalysis(**res)
-            elif self.provider == "gemini":
-                return await self._call_gemini(prompt, "lexical")
-            elif self.provider == "groq":
-                res = await self._call_groq(prompt)
-                return LexicalAnalysis(**res)
-            else:
-                return await self._call_openai(prompt, "lexical")
-        except Exception as e:
-            logger.error(f"Lexical analysis failed: {str(e)}")
-            return LexicalAnalysis(score=5.0, feedback="Analysis temporarily unavailable", word_list=[], variety_level="Adequate")
-
-    async def analyze_grammar(self, transcript: str) -> GrammarAnalysis:
-        """Analyze grammar using the configured LLM provider."""
-        
-        prompt = f"""
-        Analyze the grammatical accuracy in this IELTS speaking response:
-        "{transcript}"
-        Evaluate on a scale of 0-9 and provide:
-        1. Overall grammar score
-        2. Specific feedback on errors (Tiếng Việt)
-        3. Count of grammatical errors
-        4. Types of errors found
-        5. Complexity level (Simple, Intermediate, Advanced)
-        Return as JSON with keys: score, feedback, error_count, error_types, complexity_level
-        """
-        
-        try:
-            if self.provider == "deepseek":
-                res = await self._call_deepseek(prompt)
-                return GrammarAnalysis(**res)
-            elif self.provider == "gemini":
-                return await self._call_gemini(prompt, "grammar")
-            elif self.provider == "groq":
-                res = await self._call_groq(prompt)
-                return GrammarAnalysis(**res)
-            else:
-                return await self._call_openai(prompt, "grammar")
-        except Exception as e:
-            logger.error(f"Grammar analysis failed: {str(e)}")
-            return GrammarAnalysis(score=5.0, feedback="Analysis temporarily unavailable", error_count=0, error_types=[], complexity_level="Intermediate")
-
     async def analyze_comprehensive_stage2(
         self,
         question: str,
@@ -239,14 +175,6 @@ class LLMService:
         except Exception as e:
             logger.error(f"Groq Error: {str(e)}")
             raise ValueError(f"Groq API error: {str(e)}")
-
-    async def _call_gemini(self, prompt: str, mode: str) -> Any:
-        """Legacy helper for Gemini analysis."""
-        # Simple implementation for backward compatibility
-        res = await self._call_gemini_stage2(prompt)
-        if mode == "lexical":
-            return LexicalAnalysis(**res)
-        return GrammarAnalysis(**res)
 
     async def _call_gemini_stage2(self, prompt: str) -> Dict[str, Any]:
         """Call Google Gemini with multiple model fallbacks and OpenAI backup."""

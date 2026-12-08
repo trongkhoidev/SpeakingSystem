@@ -1,6 +1,5 @@
 """Assessment orchestration service — runs the full AI pipeline."""
 
-import asyncio
 import logging
 import json
 import uuid
@@ -72,7 +71,7 @@ class AssessmentService:
             question_text, transcript
         )
         
-        # If not relevant, we stop early to save costs (Azure + LLM Stage 2).
+        # If not relevant, we stop early to save costs (LLM Stage 2).
         if not is_relevant:
             # Return early with a mock/empty result for the expensive parts
             return IELTSAssessmentResult(
@@ -111,7 +110,7 @@ class AssessmentService:
         # This deliberately does not claim phoneme-level pronunciation accuracy.
         speech_evidence = AcousticService.assess(transcription_result, duration)
 
-        # 5. Stage 2: LLM analysis (needs Azure brief for context)
+        # 5. Stage 2: LLM analysis (needs acoustic brief for context)
         acoustic_brief = {
             "clarity_proxy": speech_evidence.accuracy_score,
             "fluency_proxy": speech_evidence.fluency_score,
@@ -253,13 +252,5 @@ class AssessmentService:
                 "color": color,
                 "accuracy_score": score,
                 "error_type": wd.error_type,
-                "phonemes": [
-                    {
-                        "phoneme": ph.phoneme, 
-                        "accuracy_score": ph.accuracy_score, 
-                        "error_type": ph.errortype
-                    } 
-                    for ph in wd.phonemes
-                ]
             })
         return colored_tokens

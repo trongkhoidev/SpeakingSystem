@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     """Manage app startup and shutdown."""
     
+    if not settings.JWT_SECRET:
+        raise RuntimeError("JWT_SECRET must be set; refusing to start with an empty signing secret")
+
     # Log ngay lập tức để Railway biết app đang chạy
     logger.info(f"🚀 {settings.APP_NAME} v{settings.APP_VERSION} starting...")
     logger.info(f"🌐 Environment: {'Debug' if settings.DEBUG else 'Production'}")
@@ -80,11 +83,11 @@ app.add_middleware(
 async def global_exception_handler(request: Request, exc: Exception):
     """Handle uncaught exceptions."""
     
-    logger.error(f"Unhandled exception: {str(exc)}", exc_info=True)
+    logger.exception("Unhandled exception: %s", exc)
     
     return JSONResponse(
         status_code=500,
-        content={"detail": "Internal server error", "error": str(exc)},
+        content={"detail": "Internal server error"},
     )
 
 

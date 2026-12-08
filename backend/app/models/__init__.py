@@ -1,12 +1,6 @@
 """Data models for LexiLearn API."""
 
-from .audio import (
-    AudioProcessRequest,
-    DeepgramTranscriptResponse,
-    TranscriptionResponse,
-    AzurePronunciationResult,
-    PhonemeDetail,
-)
+from .audio import TranscriptionResponse
 from .assessment import (
     IELTSAssessmentResult,
     BandScores,
@@ -15,11 +9,7 @@ from .assessment import (
 )
 
 __all__ = [
-    "AudioProcessRequest",
-    "DeepgramTranscriptResponse",
     "TranscriptionResponse",
-    "AzurePronunciationResult",
-    "PhonemeDetail",
     "IELTSAssessmentResult",
     "BandScores",
     "LexicalAnalysis",

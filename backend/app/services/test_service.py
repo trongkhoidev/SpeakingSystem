@@ -3,12 +3,14 @@
 from sqlalchemy.orm import Session
 from app.models.sqlalchemy_models import TestSession, TestAnswer, Question, ExamSet, Topic
 from app.models.schemas import TestSessionCreate
-import uuid
+import logging
 import json
 from datetime import datetime
 from typing import List, Optional
-from sqlalchemy import func, text
+from sqlalchemy import text
 from app.services.scoring_service import ScoringService
+
+logger = logging.getLogger(__name__)
 
 
 class TestService:
@@ -51,7 +53,7 @@ class TestService:
                             questions.append(q)
                     return questions
                 except Exception as e:
-                    print(f"Error parsing exam set questions: {e}")
+                    logger.error("Error parsing exam set questions: %s", e)
 
         # Scenario 2: Random / Custom selection
         question_count = config.question_count or 5

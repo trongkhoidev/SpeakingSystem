@@ -194,7 +194,7 @@ def list_users(
             try:
                 dt_obj = date_parser.parse(user_obj.created_at)
                 user_obj.created_at = dt_obj.isoformat()
-            except:
+            except Exception:
                 pass
         
         users.append(user_obj)
@@ -574,7 +574,7 @@ def get_token_allocation_history(
                 iso_date = dt_obj.isoformat()
             else:
                 iso_date = None
-        except:
+        except Exception:
             iso_date = r.created_at
 
         result.append({
@@ -606,7 +606,7 @@ def list_exam_sets(
     for es in sets:
         try:
             q_ids = json.loads(es.question_ids_json)
-        except:
+        except Exception:
             q_ids = {"part1": [], "part2": [], "part3": []}
         
         # Resolve question texts for preview

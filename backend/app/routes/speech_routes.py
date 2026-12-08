@@ -1,7 +1,5 @@
 """Speech processing routes."""
 
-import asyncio
-import json
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -15,7 +13,6 @@ from app.models.assessment import IELTSAssessmentResult
 from app.services.assessment_service import AssessmentService
 from app.services.trial_service import TrialService
 from app.services.token_service import TokenService
-import uuid
 
 router = APIRouter(prefix="/speech", tags=["speech"])
 logger = logging.getLogger(__name__)

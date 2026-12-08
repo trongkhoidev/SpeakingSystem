@@ -2,8 +2,7 @@
 
 import logging
 import numpy as np
-from typing import Tuple, Dict, Any
-from scipy.spatial.distance import cosine
+from typing import Tuple
 from google import genai
 from app.core.config import settings
 
@@ -58,7 +57,9 @@ class GatekeeperService:
             q_emb = q_res.embeddings[0].values
             a_emb = a_res.embeddings[0].values
             
-            similarity = 1 - cosine(q_emb, a_emb)
+            q_vec = np.asarray(q_emb, dtype=float)
+            a_vec = np.asarray(a_emb, dtype=float)
+            similarity = float(np.dot(q_vec, a_vec) / (np.linalg.norm(q_vec) * np.linalg.norm(a_vec)))
             score = int(similarity * 100)
             
             logger.info(f"Gatekeeper: Cosine Similarity = {similarity:.4f}")

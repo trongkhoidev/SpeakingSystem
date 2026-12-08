@@ -1,9 +1,8 @@
 """SQLAlchemy ORM models aligned with the approved design ERD."""
 
-from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, Text, Date, DECIMAL
+from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, Date, DECIMAL
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
-from datetime import datetime
 import uuid
 from ..core.database import Base
 

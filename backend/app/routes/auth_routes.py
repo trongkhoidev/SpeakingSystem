@@ -3,12 +3,9 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError
-from joserfc import jwt
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
-import httpx
 import logging
-from typing import Any, Dict, Optional
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -105,16 +102,11 @@ async def google_login(
     try:
         # Verify Google ID Token
         if not settings.GOOGLE_CLIENT_ID:
-            if settings.DEBUG:
-                logger.warning("GOOGLE_CLIENT_ID not configured, skipping ID Token verification (DANGEROUS)")
-                # For development ONLY: decode without verification
-                payload = jwt.decode(login_data.id_token, None)
-            else:
-                logger.error("GOOGLE_CLIENT_ID must be configured in production!")
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="Auth system misconfigured: Google Client ID missing"
-                )
+            logger.error("GOOGLE_CLIENT_ID must be configured!")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Auth system misconfigured: Google Client ID missing"
+            )
         else:
             try:
                 # Use official Google library to verify the ID token
