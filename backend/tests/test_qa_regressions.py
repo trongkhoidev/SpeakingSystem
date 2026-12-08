@@ -52,5 +52,29 @@ class ProviderConfiguration(unittest.IsolatedAsyncioTestCase):
                 await service.check_relevance("Describe a park.", "I often go to the park.")
         self.assertEqual(error.exception.status_code, 503)
 
+    async def test_gatekeeper_asks_llm_only_in_the_ambiguous_band(self):
+        import math
+        from app.domain import gatekeeper
+
+        class Fixed:
+            def __init__(self, similarity):
+                self.vectors = [[1.0, 0.0], [similarity, math.sqrt(1 - similarity ** 2)]]
+
+            async def embed(self, texts):
+                return self.vectors
+
+        for similarity, verdict, expected, asked in (
+            (0.80, None, True, False),
+            (0.40, None, False, False),
+            (0.58, {"is_relevant": False}, False, True),
+            (0.58, {"is_relevant": True}, True, True),
+        ):
+            llm = mock.AsyncMock(return_value=verdict)
+            with mock.patch.object(gatekeeper, "generate_json", llm):
+                relevant, score = await GatekeeperService(Fixed(similarity)).check_relevance(
+                    "What are your future plans?", "The climate weather leads to global warming.")
+            self.assertEqual((relevant, score), (expected, int(similarity * 100)))
+            self.assertEqual(llm.await_count, int(asked))
+
     def test_groq_default_is_current_configured_model(self):
         self.assertEqual(type(settings).model_fields["LLM_MODEL_GROQ"].default, "openai/gpt-oss-120b")
