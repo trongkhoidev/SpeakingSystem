@@ -5,8 +5,6 @@ import {
   Diamond, 
   Settings,
   ShieldCheck,
-  TrendingUp,
-  Star,
   FileText
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth-context';

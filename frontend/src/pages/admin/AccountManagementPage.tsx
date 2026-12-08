@@ -3,8 +3,6 @@ import {
   Users,
   Clock,
   Search,
-  Filter,
-  CheckCircle2,
   XCircle,
   Eye,
   Shield,
@@ -16,7 +14,6 @@ import {
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';
-import { UserDetailModal } from '../../components/admin/UserDetailModal';
 
 type TabType = 'all' | 'pending';
 

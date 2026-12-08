@@ -7,7 +7,6 @@ import { CueCard } from './CueCard';
 import { WaveformVisualizer } from '../audio/WaveformVisualizer';
 import { LiveTranscript } from '../audio/LiveTranscript';
 import { TestConfig } from './TestSetupModal';
-import { cn } from '../../lib/utils';
 import { useTranscription } from '../../hooks/useTranscription';
 import { useMediaRecorder } from '../../hooks/useMediaRecorder';
 import api from '../../lib/api';

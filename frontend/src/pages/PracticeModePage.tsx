@@ -2,13 +2,10 @@ import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Plus,
   History,
-  Mic,
   ChevronLeft,
   Volume2,
   ChevronRight,
-  Info,
   CheckCircle2,
   BarChart3,
   ArrowRight,
@@ -18,8 +15,6 @@ import {
   Clock,
   X,
   Zap,
-  AlertCircle,
-  HelpCircle,
   Star
 } from 'lucide-react';
 import { TestFeedbackPanel } from '../components/test/TestFeedbackPanel';
@@ -28,7 +23,6 @@ import { GoogleLoginButton } from '../components/auth/GoogleLoginButton';
 import { AudioRecorder } from '../components/audio/AudioRecorder';
 import { WaveformVisualizer } from '../components/audio/WaveformVisualizer';
 import { AssessmentLoading } from '../components/feedback/AssessmentLoading';
-import { resampleAndConvertToWav } from '@/lib/audio';
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';

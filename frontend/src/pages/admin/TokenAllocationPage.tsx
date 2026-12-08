@@ -6,9 +6,6 @@ import {
   User, 
   Hash, 
   MessageSquare,
-  Search,
-  CheckCircle2,
-  AlertCircle,
   ShieldCheck
 } from 'lucide-react';
 import api from '../../lib/api';

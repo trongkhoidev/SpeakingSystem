@@ -5,8 +5,7 @@ import {
   Sparkles, 
   CheckCircle2, 
   Play, 
-  Volume2
-} from 'lucide-react';
+  } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 interface TestFeedbackPanelProps {

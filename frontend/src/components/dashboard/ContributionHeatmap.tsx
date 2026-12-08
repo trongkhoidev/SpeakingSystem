@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Flame, Trophy, Clock, Award, Calendar, ChevronRight } from 'lucide-react';
+import { Flame, Trophy, Award, Calendar, ChevronRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 interface ActivityDay {

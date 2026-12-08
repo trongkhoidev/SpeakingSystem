@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
   FileText, Plus, Pencil, Trash2, ChevronDown, ChevronUp,
-  Check, X, Tag, Clock, BarChart3, Eye, EyeOff, Search, Filter
+  Check, Search,
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';

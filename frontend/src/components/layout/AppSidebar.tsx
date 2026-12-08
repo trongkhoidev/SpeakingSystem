@@ -1,9 +1,8 @@
-import { NavLink, useNavigate } from 'react-router-dom';
-import { Home, BookOpen, GraduationCap, Settings, LogOut, LogIn, TrendingUp, Star, ShieldCheck, Wallet } from 'lucide-react';
+import { NavLink, } from 'react-router-dom';
+import { Home, BookOpen, GraduationCap, TrendingUp, Star, ShieldCheck, Wallet } from 'lucide-react';
 import { useAuth } from '../../lib/auth-context';
 import { useEffect, useState } from 'react';
 import api from '../../lib/api';
-import { toast } from 'sonner';
 
 const NAV_ITEMS = [
   { to: '/',         label: 'Trang chủ',      icon: Home,          end: true },
