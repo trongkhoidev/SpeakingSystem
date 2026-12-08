@@ -10,6 +10,7 @@ import {
 import { useAuth } from '../../lib/auth-context';
 import { useEffect, useState } from 'react';
 import api from '../../lib/api';
+import type { AdminDashboardStats } from '../../types/api';
 
 const ADMIN_NAV_ITEMS = [
   { to: '/admin',          label: 'Dashboard',         icon: LayoutDashboard, end: true },
@@ -20,8 +21,8 @@ const ADMIN_NAV_ITEMS = [
 ];
 
 export function AdminSidebar({ isCollapsed }: { isCollapsed: boolean }) {
-  const { user } = useAuth() as any;
-  const [stats, setStats] = useState<any>(null);
+  const { user } = useAuth();
+  const [stats, setStats] = useState<AdminDashboardStats | null>(null);
 
   useEffect(() => {
     if (user) {

@@ -24,7 +24,7 @@ export function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
   }
 
   if (adminOnly && !isAdmin) {
-    console.warn('[ProtectedRoute] Access denied: User is not admin. Role:', (user as any)?.role);
+    console.warn('[ProtectedRoute] Access denied: User is not admin. Role:', user?.role);
     return <Navigate to="/" replace />;
   }
 

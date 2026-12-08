@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { getSpeechRecognitionCtor, type SpeechRecognitionLike, type SpeechRecognitionEventLike, type SpeechRecognitionErrorEventLike } from '../types/browser';
 
 export type SpeechRecognitionStatus = 'idle' | 'listening' | 'failed' | 'unsupported';
 
@@ -16,10 +17,10 @@ export function useSpeechRecognition(): UseSpeechRecognitionReturn {
   const [finalTranscript, setFinalTranscript] = useState('');
   const [status, setStatus] = useState<SpeechRecognitionStatus>('idle');
   
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   useEffect(() => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const SpeechRecognition = getSpeechRecognitionCtor();
     
     if (!SpeechRecognition) {
       setStatus('unsupported');
@@ -31,7 +32,7 @@ export function useSpeechRecognition(): UseSpeechRecognitionReturn {
     recognition.interimResults = true;
     recognition.lang = 'en-US'; // Default to English for IELTS
 
-    recognition.onresult = (event: any) => {
+    recognition.onresult = (event: SpeechRecognitionEventLike) => {
       let interim = '';
       let final = '';
 
@@ -49,7 +50,7 @@ export function useSpeechRecognition(): UseSpeechRecognitionReturn {
       setInterimTranscript(interim);
     };
 
-    recognition.onerror = (event: any) => {
+    recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
       console.error('Speech recognition error', event.error);
       if (event.error !== 'no-speech') {
         setStatus('failed');

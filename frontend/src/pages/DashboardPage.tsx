@@ -3,11 +3,12 @@ import { BookOpen, GraduationCap, Flame, TrendingUp, ArrowRight, Mic, Zap } from
 import { useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import { ContributionHeatmap } from '../components/dashboard/ContributionHeatmap';
+import type { DashboardData } from '../types/api';
 
 export function DashboardPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<DashboardData | null>(null);
 
   useEffect(() => {
     api.get('/user/dashboard')

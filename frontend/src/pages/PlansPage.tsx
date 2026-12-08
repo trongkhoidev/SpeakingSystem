@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
+import type { LucideIcon } from 'lucide-react';
+import type { UsageInfo } from '../types/api';
 
 interface Plan {
   code: string;
@@ -23,7 +25,7 @@ interface Plan {
 
 export function PlansPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [usage, setUsage] = useState<any>(null);
+  const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'quarterly' | 'halfYearly' | 'yearly'>('monthly');
@@ -281,7 +283,7 @@ export function PlansPage() {
               discountPercent={discount}
               cycleLabel={DURATIONS[billingCycle].label}
               delay={i * 0.1} 
-              isCurrent={usage?.plan_name?.toLowerCase().includes(plan.name.toLowerCase())}
+              isCurrent={!!usage?.plan_name?.toLowerCase().includes(plan.name.toLowerCase())}
               onSelect={() => {
                 setSelectedPlan(plan);
                 setCheckoutStep(1);
@@ -542,7 +544,7 @@ function PricingCard({ plan, displayPrice, discountPercent, cycleLabel, delay, o
   );
 }
 
-function Benefit({ icon: Icon, label, bold = false }: { icon: any, label: string, bold?: boolean }) {
+function Benefit({ icon: Icon, label, bold = false }: { icon: LucideIcon, label: string, bold?: boolean }) {
   return (
     <div className="flex items-center gap-3">
       <div className="text-indigo-600 flex-shrink-0">
@@ -566,7 +568,7 @@ function FeatureItem({ label }: { label: React.ReactNode }) {
   );
 }
 
-function TrustInfo({ icon: Icon, title, desc }: { icon: any, title: string, desc: string }) {
+function TrustInfo({ icon: Icon, title, desc }: { icon: LucideIcon, title: string, desc: string }) {
   return (
     <div className="space-y-3">
       <div className="text-indigo-600">

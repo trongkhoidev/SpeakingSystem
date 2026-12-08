@@ -7,9 +7,10 @@ import {
   Play, 
   } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import type { IELTSAssessmentResult } from '../../types/api';
 
 interface TestFeedbackPanelProps {
-  feedback: any;
+  feedback: IELTSAssessmentResult | null | undefined;
   questionText: string;
   audioUrl?: string | null;
   className?: string;
@@ -67,7 +68,7 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
 
             <div className="p-6 bg-slate-50/50 rounded-3xl flex flex-wrap gap-x-2 gap-y-2 mb-8">
               {feedback.color_coded_transcript ? (
-                feedback.color_coded_transcript.map((word: any, i: number) => (
+                feedback.color_coded_transcript.map((word, i: number) => (
                   <div key={i} className="flex flex-col items-center min-w-[40px] py-1">
                     <span
                       className={cn(
@@ -80,7 +81,7 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
                       {word.word}
                     </span>
                     <span className="text-[10px] font-medium text-slate-400 font-mono mt-1 tracking-tighter">
-                      {word.phonemes?.map((p: any) => p.phoneme).join('') || '...'}
+                      {word.phonemes?.map((p) => p.phoneme).join('') || '...'}
                     </span>
                   </div>
                 ))
@@ -166,7 +167,7 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
           </div>
 
           <div className="space-y-4">
-            {['FC', 'LR', 'GRA'].map((cat) => {
+            {(['FC', 'LR', 'GRA'] as const).map((cat) => {
               const catFeedback = feedback.feedback_json?.[cat];
               const score = feedback.band_scores?.[cat] || 0;
               return (
@@ -232,14 +233,14 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
           </div>
 
           <div className="space-y-8">
-            {feedback.upgrader.topic_vocabulary?.length > 0 && (
+            {(feedback.upgrader.topic_vocabulary?.length ?? 0) > 0 && (
               <div className="space-y-4">
                 <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                   <div className="w-2 h-2 bg-blue-600 rounded-full" />
                   Từ vựng chủ đề (Topic Vocabulary):
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {feedback.upgrader.topic_vocabulary.map((v: any, i: number) => (
+                  {feedback.upgrader.topic_vocabulary?.map((v, i: number) => (
                     <div key={i} className="bg-white/80 p-5 rounded-2xl hover:bg-white transition-all border border-slate-100 group hover:shadow-md">
                       <p className="text-[15px] font-black text-slate-900 mb-1 group-hover:text-blue-600 transition-colors">{v.phrase}</p>
                       <p className="text-[13px] text-slate-600 font-bold">{v.meaning}</p>

@@ -25,7 +25,7 @@ export function LoginPage() {
   const { isAuthenticated, error, loginGuest, loading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as any)?.from?.pathname || '/';
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/';
 
   useEffect(() => {
     if (isAuthenticated) navigate(from, { replace: true });

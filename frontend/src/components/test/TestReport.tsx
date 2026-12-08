@@ -9,30 +9,13 @@ import {
 import { useState } from 'react';
 import { cn } from '../../lib/utils';
 import { TestFeedbackPanel } from './TestFeedbackPanel';
-
-interface QuestionResult {
-  id: string;
-  question: string;
-  part: number;
-  overall_band: number;
-  fc_band: number;
-  lr_band: number;
-  gra_band: number;
-  pron_band: number;
-  student_transcript: string;
-  audio_url: string | null;
-  word_details: any;
-  azure_pronunciation: any;
-  feedback_json: any;
-  thought_process?: string;
-  content_errors?: string;
-}
+import type { TestQuestionResult } from '../../types/api';
 
 interface TestReportProps {
   date: string;
   overallBand: number;
   type: string;
-  results: QuestionResult[];
+  results: TestQuestionResult[];
 }
 
 export function TestReport({ date, overallBand, type, results }: TestReportProps) {

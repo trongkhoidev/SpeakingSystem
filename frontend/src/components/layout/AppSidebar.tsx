@@ -3,6 +3,7 @@ import { Home, BookOpen, GraduationCap, TrendingUp, Star, ShieldCheck, Wallet } 
 import { useAuth } from '../../lib/auth-context';
 import { useEffect, useState } from 'react';
 import api from '../../lib/api';
+import type { DashboardData } from '../../types/api';
 
 const NAV_ITEMS = [
   { to: '/',         label: 'Trang chủ',      icon: Home,          end: true },
@@ -16,8 +17,8 @@ const ADMIN_NAV_ITEMS = [
 ];
 
 export function AppSidebar({ isCollapsed }: { isCollapsed: boolean }) {
-  const { user } = useAuth() as any;
-  const [stats, setStats] = useState<any>(null);
+  const { user } = useAuth();
+  const [stats, setStats] = useState<DashboardData | null>(null);
 
   useEffect(() => {
     if (user) {

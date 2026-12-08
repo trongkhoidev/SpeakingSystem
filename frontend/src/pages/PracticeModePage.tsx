@@ -26,6 +26,10 @@ import { AssessmentLoading } from '../components/feedback/AssessmentLoading';
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import axios from 'axios';
+import { assessSpeech } from '../lib/speech';
+import { getErrorStatus } from '../lib/errors';
+import type { IELTSAssessmentResult, TrialStatus } from '../types/api';
 
 interface Session {
   id: string;
@@ -41,7 +45,7 @@ interface Question {
   question_text: string;
   part: number;
   status: 'pending' | 'answered';
-  feedback?: any;
+  feedback?: IELTSAssessmentResult;
   overall_band?: number;
 }
 
@@ -134,22 +138,17 @@ export function PracticeModePage() {
     setIsProcessingAudio(true);
     const q = questions[activeIndex];
     try {
-      const formData = new FormData();
-      formData.append('audio_file', blob, 'recording.webm');
-      formData.append('question_id', q.id);
-      formData.append('question_text', q.question_text);
-      if (user) {
-        formData.append('user_id', user.id);
-      }
-      formData.append('custom_question_id', q.id);
-
-      const response = await api.post('/speech/assess', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+      const result = await assessSpeech({
+        audio: blob,
+        filename: 'recording.webm',
+        questionId: q.id,
+        questionText: q.question_text,
+        userId: user?.id,
       });
 
       setQuestions(prev => prev.map((item, idx) =>
         idx === activeIndex
-          ? { ...item, status: 'answered', feedback: response.data, overall_band: response.data.overall_band }
+          ? { ...item, status: 'answered', feedback: result, overall_band: result.overall_band ?? undefined }
           : item
       ));
       
@@ -157,11 +156,13 @@ export function PracticeModePage() {
       window.dispatchEvent(new CustomEvent('refresh-tokens'));
       
       toast.success('Đánh giá hoàn tất!');
-    } catch (error: any) {
-      if (error.response?.status === 403 && user?.role === 'guest') {
+    } catch (error: unknown) {
+      if (getErrorStatus(error) === 403 && user?.role === 'guest') {
         setIsLimitReached(true);
       } else {
-        const msg = error.response?.data?.detail || 'Đã có lỗi, vui lòng thử lại.';
+        const msg = axios.isAxiosError(error) && error.response?.data?.detail
+          ? error.response.data.detail
+          : 'Đã có lỗi, vui lòng thử lại.';
         toast.error('Lỗi đánh giá', { description: msg });
       }
     } finally {
@@ -258,7 +259,7 @@ export function PracticeModePage() {
       });
 
       const sessionData = res.data;
-      setQuestions(sessionData.questions.map((q: any) => ({
+      setQuestions((sessionData.questions as Omit<Question, 'status'>[]).map((q) => ({
         ...q,
         status: 'pending'
       })));
@@ -300,7 +301,7 @@ export function PracticeModePage() {
     }
   };
 
-  const [trialStatus, setTrialStatus] = useState<any>(null);
+  const [trialStatus, setTrialStatus] = useState<TrialStatus | null>(null);
 
   useEffect(() => {
     if (user?.role === 'guest') {
@@ -570,8 +571,8 @@ export function PracticeModePage() {
                       feedback={{
                         ...q.feedback,
                         overall_band: q.overall_band,
-                        thought_process: q.feedback.thought_process,
-                        content_errors: q.feedback.content_errors
+                        thought_process: q.feedback?.thought_process,
+                        content_errors: q.feedback?.content_errors
                       }}
                       questionText={q.question_text}
                       footer={(

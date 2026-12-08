@@ -4,7 +4,7 @@ import { User, Mail, Phone, Shield, Save } from 'lucide-react';
 import { toast } from 'sonner';
 
 export function ProfilePage() {
-  const { user } = useAuth() as any;
+  const { user } = useAuth();
   const [name, setName] = useState(user?.name || user?.full_name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   

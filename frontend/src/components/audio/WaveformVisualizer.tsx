@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { Mic } from 'lucide-react';
+import { getAudioContextCtor } from '../../types/browser';
 
 interface WaveformVisualizerProps {
   stream: MediaStream | null;
@@ -21,7 +22,7 @@ export function WaveformVisualizer({ stream, className, isRecording = false }: W
       return;
     }
     try {
-      audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+      audioContextRef.current = new (getAudioContextCtor())();
       analyserRef.current = audioContextRef.current.createAnalyser();
       const source = audioContextRef.current.createMediaStreamSource(stream);
       source.connect(analyserRef.current);
