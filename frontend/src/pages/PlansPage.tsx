@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import api from '@/lib/api';
+import api, { apiErrorMessage } from '@/lib/api';
 import { 
   Check, Zap, Star, ShieldCheck, CreditCard, 
   ArrowRight, Info, Gift, Facebook, Twitter, 
@@ -23,10 +23,33 @@ interface Plan {
   price_12m?: number;
 }
 
+interface TokenTransaction {
+  id: string;
+  amount: number;
+  kind: 'reserve' | 'commit' | 'release' | 'grant' | 'subscription' | 'daily_bonus' | 'monthly_reset';
+  balance_after: number;
+  created_at: string;
+}
+
+const transactionLabels: Record<TokenTransaction['kind'], string> = {
+  reserve: 'Giữ chỗ',
+  commit: 'Trừ kim cương',
+  release: 'Giải phóng giữ chỗ',
+  grant: 'Cấp kim cương',
+  subscription: 'Nạp gói',
+  daily_bonus: 'Thưởng hằng ngày',
+  monthly_reset: 'Bổ sung đầu tháng',
+};
+const transactionPageSize = 25;
+
 export function PlansPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [transactions, setTransactions] = useState<TokenTransaction[]>([]);
+  const [hasMoreTransactions, setHasMoreTransactions] = useState(false);
+  const [transactionsError, setTransactionsError] = useState(false);
+  const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'quarterly' | 'halfYearly' | 'yearly'>('monthly');
   const [checkoutStep, setCheckoutStep] = useState<1 | 2 | 3>(1);
@@ -53,8 +76,25 @@ export function PlansPage() {
     }
   };
 
+  const loadTransactions = async (offset = 0) => {
+    setLoadingTransactions(true);
+    setTransactionsError(false);
+    try {
+      const { data } = await api.get<{ transactions: TokenTransaction[] }>('/billing/transactions', {
+        params: { limit: transactionPageSize, offset },
+      });
+      setTransactions(previous => offset ? [...previous, ...data.transactions] : data.transactions);
+      setHasMoreTransactions(data.transactions.length === transactionPageSize);
+    } catch {
+      setTransactionsError(true);
+    } finally {
+      setLoadingTransactions(false);
+    }
+  };
+
   useEffect(() => {
-    loadData();
+    void loadData().catch(error => toast.error(apiErrorMessage(error, 'Không thể tải thông tin gói.')));
+    void loadTransactions();
   }, []);
 
   const calculatePrice = (plan: Plan) => {
@@ -91,9 +131,9 @@ export function PlansPage() {
       });
       toast.success('Đã gửi yêu cầu nâng cấp! Vui lòng chờ admin xác nhận.');
       setCheckoutStep(3);
-      await loadData();
+      await Promise.all([loadData(), loadTransactions()]);
     } catch (e) {
-      toast.error('Gửi yêu cầu thất bại. Vui lòng thử lại.');
+      toast.error(apiErrorMessage(e, 'Gửi yêu cầu thất bại. Vui lòng thử lại.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -103,7 +143,7 @@ export function PlansPage() {
     try {
       await api.post('/billing/claim-daily');
       toast.success('Đã nhận 💎 dùng thử hằng ngày!');
-      await loadData();
+      await Promise.all([loadData(), loadTransactions()]);
     } catch (e) {
       toast.error('Hôm nay bạn đã nhận rồi!');
     }
@@ -120,9 +160,9 @@ export function PlansPage() {
     try {
       await api.post(`/billing/reward-follow/${platform}`);
       toast.success(`Đang mở ${platform}... 💎 sẽ được cộng sau khi bạn follow!`);
-      await loadData();
+      await Promise.all([loadData(), loadTransactions()]);
     } catch (e) {
-      toast.error('Yêu cầu không hợp lệ hoặc đã được nhận.');
+      toast.error(apiErrorMessage(e, 'Yêu cầu không hợp lệ hoặc đã được nhận.'));
     }
   };
 
@@ -209,7 +249,7 @@ export function PlansPage() {
               
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
                 <UsageStat label="Gói hiện tại" value={usage.plan_name} sub="Hạn mức tháng" />
-                <UsageStat label="💎 còn lại" value={<div className="flex items-center gap-1">{usage.token_balance} <Diamond size={16} fill="#0EA5E9" color="#0EA5E9" /></div>} sub="Khả dụng ngay" />
+                <UsageStat label="💎 còn lại" value={<div className="flex items-center gap-1">{usage.available_token_balance ?? usage.token_balance} <Diamond size={16} fill="#0EA5E9" color="#0EA5E9" /></div>} sub="Khả dụng ngay" />
                 <UsageStat label="Đã dùng" value={`${usage.monthly_token_used}/${usage.monthly_token_limit}`} sub="Tháng này" />
                 <UsageStat 
                   label="Hạn dùng" 
@@ -227,6 +267,7 @@ export function PlansPage() {
                 <Gift size={18} />
                 Nhận 💎 hằng ngày
               </button>
+              {usage.social_reward_enabled && (
               <div className="flex gap-2">
                 <button 
                   onClick={() => rewardFollow('facebook')} 
@@ -251,9 +292,55 @@ export function PlansPage() {
                   <Twitter size={20} fill={usage.x_rewarded ? 'currentColor' : 'none'} />
                 </button>
               </div>
+              )}
             </div>
           </div>
         </motion.div>
+      )}
+
+      {usage && (
+        <section className="rounded-[2rem] border border-slate-200 bg-white p-6 sm:p-8">
+          <h2 className="text-xl font-black text-slate-900">Lịch sử giao dịch</h2>
+          {transactionsError && (
+            <p className="mt-3 text-sm text-rose-700" role="status">
+              Không thể tải lịch sử. <button className="underline" onClick={() => void loadTransactions()}>Thử lại</button>
+            </p>
+          )}
+          {!loadingTransactions && !transactionsError && transactions.length === 0 && (
+            <p className="mt-3 text-sm text-slate-600">Chưa có giao dịch.</p>
+          )}
+          {transactions.length > 0 && (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-left text-sm text-slate-700">
+                <thead className="border-b border-slate-200 text-slate-500">
+                  <tr><th className="p-2">Thời gian</th><th className="p-2">Giao dịch</th>
+                    <th className="p-2 text-right">Kim cương</th><th className="p-2 text-right">Số dư</th></tr>
+                </thead>
+                <tbody>
+                  {transactions.map(transaction => (
+                    <tr key={transaction.id} className="border-b border-slate-100">
+                      <td className="p-2 whitespace-nowrap">
+                        {new Date(transaction.created_at.endsWith('Z') ? transaction.created_at : `${transaction.created_at}Z`).toLocaleString('vi-VN')}
+                      </td>
+                      <td className="p-2">{transactionLabels[transaction.kind]}</td>
+                      <td className="p-2 text-right tabular-nums">{transaction.amount > 0 ? '+' : ''}{transaction.amount}</td>
+                      <td className="p-2 text-right tabular-nums">{transaction.balance_after}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {(hasMoreTransactions || loadingTransactions) && (
+            <button
+              disabled={loadingTransactions}
+              className="mt-4 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-indigo-700"
+              onClick={() => void loadTransactions(transactions.length)}
+            >
+              {loadingTransactions ? 'Đang tải…' : 'Xem thêm'}
+            </button>
+          )}
+        </section>
       )}
 
       {/* ── Expiration Warning ── */}

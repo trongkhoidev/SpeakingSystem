@@ -5,9 +5,9 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from app.core.config import settings
-from app.core.database import Base
-from app.models import sqlalchemy_models  # noqa: F401  (registers tables on Base.metadata)
+from app.infra.config import settings
+from app.infra.db import Base
+from app.infra.db import models  # noqa: F401  (registers tables on Base.metadata)
 
 config = context.config
 

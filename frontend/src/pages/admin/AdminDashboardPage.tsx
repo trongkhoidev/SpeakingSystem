@@ -21,29 +21,37 @@ import {
   Area,
   Legend
 } from 'recharts';
-import api from '../../lib/api';
+import api, { apiErrorMessage } from '../../lib/api';
 import { StatCard } from '../../components/admin/StatCard';
 import type { AdminDashboardData } from '../../types/api';
 
 export function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<AdminDashboardData | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchDashboardData();
-  }, []);
-
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await api.get('/admin/dashboard');
       setData(res.data);
+      setError(null);
     } catch (err) {
       console.error('Failed to fetch admin dashboard:', err);
+      setError(apiErrorMessage(err, 'lỗi không xác định'));
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchDashboardData();
+    // Refresh in the background every minute while the tab is visible.
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchDashboardData(true);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const stats = data?.stats || {};
   const trends = data?.trends || { userGrowth: [], activity: [] };
@@ -61,13 +69,19 @@ export function AdminDashboardPage() {
           </p>
         </div>
         <button 
-          onClick={fetchDashboardData}
+          onClick={() => fetchDashboardData()}
           className="btn btn-secondary"
           style={{ fontSize: 13, padding: '8px 16px' }}
         >
           Làm mới dữ liệu
         </button>
       </div>
+
+      {error && (
+        <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 12, padding: '12px 16px', color: '#B91C1C', fontSize: 13, fontWeight: 600 }}>
+          Không tải được số liệu{data ? ' mới, đang hiển thị lần tải trước' : ''}: {error}
+        </div>
+      )}
 
       {/* ── KPI Grid ── */}
       <div style={{ 
@@ -104,13 +118,11 @@ export function AdminDashboardPage() {
           loading={loading}
         />
         <StatCard 
-          title="Tỷ lệ chuyển đổi" 
+          title="Tỷ lệ chuyển đổi (Guest → User)" 
           value={`${stats.conversionRate || 0}%`} 
           icon={TrendingUp} 
           color="#8B5CF6"
           loading={loading}
-          trend="up"
-          trendValue="Guest → User"
         />
       </div>
 
@@ -125,8 +137,6 @@ export function AdminDashboardPage() {
           icon={Activity} 
           color="#0EA5E9"
           loading={loading}
-          trend="up"
-          trendValue={`${stats.retention7dPercent}%`}
         />
         <StatCard 
           title="Thời gian TB/Câu" 
@@ -271,7 +281,9 @@ export function AdminDashboardPage() {
 
       {/* Footer Info */}
       <div style={{ textAlign: 'center', color: '#94A3B8', fontSize: 12, paddingBottom: 20 }}>
-        © 2026 LexiLearn Admin Suite • Hệ thống đang hoạt động ổn định
+        {data?.generatedAt
+          ? `Số liệu cập nhật lúc ${new Date(data.generatedAt).toLocaleTimeString('vi-VN')} • tự làm mới mỗi phút`
+          : 'Chưa có số liệu'}
       </div>
     </div>
   );

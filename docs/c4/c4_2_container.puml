@@ -1,0 +1,30 @@
+@startuml c4_2_container
+!include <C4/C4_Container>
+
+title LexiLearn — C4 Level 2 · Container
+LAYOUT_LEFT_RIGHT()
+SHOW_PERSON_OUTLINE()
+
+Person(learner, "Học viên / Khách", "Luyện nói và thi thử")
+Person(admin, "Quản trị viên", "CMS, ví và audit")
+
+System_Boundary(lexi, "LexiLearn") {
+  Container(spa, "Web SPA", "React 19, TypeScript, Vite", "Thu âm MediaRecorder, nộp idempotent, WordChips và lịch sử ví")
+  Container(api, "Backend API", "FastAPI, Python 3.11, Uvicorn", "API, domain, adapters, DB repositories và R4 telemetry. FFmpeg/ffprobe chạy dưới dạng subprocess.")
+  ContainerDb(db, "SQL Server", "Azure SQL / SQL Server, ODBC 18", "Users, sessions, answers, ledger, reservations, submissions, admin audit và assessment audit")
+}
+System_Ext(google, "Google Identity", "OIDC")
+System_Ext(ai, "OpenAI / Groq / Gemini / DeepSeek", "gpt-transcribe, embedding và LLM fallback")
+System_Ext(blob, "Azure Blob Storage", "Container audio-recordings private")
+
+Rel(learner, spa, "Luyện và thi", "HTTPS")
+Rel(admin, spa, "Vận hành", "HTTPS")
+Rel(spa, google, "Đăng nhập", "OIDC")
+Rel(spa, api, "Gọi /api/v1", "HTTPS, JSON, multipart, JWT")
+Rel(api, db, "Lưu kết quả, giao dịch và audit", "SQLAlchemy + ODBC")
+Rel(api, ai, "Gọi AI qua ResilientCall", "HTTPS")
+Rel(api, google, "Xác minh ID token", "HTTPS")
+Rel(api, blob, "Upload và retry audio", "HTTPS")
+Rel(spa, blob, "Phát lại", "SAS chỉ đọc")
+SHOW_LEGEND()
+@enduml

@@ -10,8 +10,11 @@ import { TestConfig } from './TestSetupModal';
 import { useTranscription } from '../../hooks/useTranscription';
 import { useMediaRecorder } from '../../hooks/useMediaRecorder';
 import api from '../../lib/api';
+import { recordingFailure, submitRecording, type RecordingFailure } from '@/lib/assessment';
+import { AssessmentRetry } from '@/components/feedback/AssessmentRetry';
 import { motion } from 'framer-motion';
 import { ProfessionalModals } from '../shared/ProfessionalModals';
+import { cn } from '@/lib/utils';
 
 /*
  * EXAM FLOW:
@@ -57,6 +60,12 @@ function parseCueCard(q: Question) {
   return null;
 }
 
+interface ExamRecording {
+  key: string;
+  form: FormData;
+  questionNumber: number;
+}
+
 export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps) {
   const [idx, setIdx] = useState(0);
   const [testState, setTestState] = useState<TestState>('READING_QUESTION');
@@ -64,6 +73,7 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
   const [isLowTime, setIsLowTime] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [pendingAssessments, setPendingAssessments] = useState(0);
+  const [failedAssessments, setFailedAssessments] = useState<(ExamRecording & { failure: RecordingFailure })[]>([]);
   const [extendCount, setExtendCount] = useState(0); // Max 2 extends per question
 
   const countdownRef = useRef<ReturnType<typeof setInterval>>(undefined);
@@ -73,6 +83,18 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
   const cueCard = currentQuestion ? parseCueCard(currentQuestion) : null;
 
   const { interimTranscript, finalTranscript, startTranscribing, stopTranscribing, resetTranscript } = useTranscription();
+
+  const assessRecording = useCallback(async (recording: ExamRecording) => {
+    setPendingAssessments(prev => prev + 1);
+    setFailedAssessments(prev => prev.filter(item => item.key !== recording.key));
+    try {
+      await submitRecording(`/test/${sessionId}/answer`, recording.form, recording.key);
+    } catch (error: unknown) {
+      setFailedAssessments(prev => [...prev, { ...recording, failure: recordingFailure(error) }]);
+    } finally {
+      setPendingAssessments(prev => prev - 1);
+    }
+  }, [sessionId]);
 
   // ── Recording hook — directly controlled ──
   const handleRecordingDone = useCallback((blob: Blob) => {
@@ -86,10 +108,7 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
     formData.append('question_text', q.question_text);
     formData.append('part_number', String(q.part));
 
-    setPendingAssessments(prev => prev + 1);
-    api.post(`/test/${sessionId}/answer`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    }).finally(() => setPendingAssessments(prev => prev - 1));
+    void assessRecording({ key: crypto.randomUUID(), form: formData, questionNumber: idx + 1 });
 
     // Transition
     setTestState('NEXT_TRANSITION');
@@ -102,7 +121,7 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
         setTestState('ANALYZING');
       }
     }, 1500);
-  }, [idx, questions, sessionId, stopTranscribing, resetTranscript]);
+  }, [idx, questions, assessRecording, stopTranscribing, resetTranscript]);
 
   const {
     isRecording, duration, isError, volume,
@@ -226,14 +245,14 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
 
   // ── Finalize ──
   useEffect(() => {
-    if (testState === 'ANALYZING' && pendingAssessments === 0) {
+    if (testState === 'ANALYZING' && pendingAssessments === 0 && failedAssessments.length === 0) {
       const fin = async () => {
         try { await api.post(`/test/${sessionId}/complete`); } catch {}
         onComplete();
       };
       fin();
     }
-  }, [testState, pendingAssessments, sessionId, onComplete]);
+  }, [testState, pendingAssessments, failedAssessments.length, sessionId, onComplete]);
 
   // ── Keyboard shortcuts ──
   useEffect(() => {
@@ -276,9 +295,9 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
   const pulseScale = 1 + (volume / 255) * 1.2;
 
   return (
-    <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 16px' }} className="animate-in fade-in duration-500">
+    <div style={{ maxWidth: 1500, margin: '0 auto', padding: '0 16px' }} className="animate-in fade-in duration-500">
       {/* ── Progress ── */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 32 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 20 }}>
         <div style={{ display: 'flex', gap: 4, flex: 1 }}>
           {questions.map((_, i) => (
             <div key={i} style={{
@@ -293,8 +312,20 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
         </span>
       </div>
 
+      {/* ── Question: its own section, one line on wide screens ── */}
+      {['READING_QUESTION', 'READY_TO_ANSWER', 'USER_SPEAKING'].includes(testState) && (
+        <section className="mb-5 flex items-center gap-4 rounded-3xl border border-slate-200 bg-white px-5 py-4 shadow-sm md:px-8 md:py-6">
+          <div className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl', testState === 'READING_QUESTION' ? 'bg-[#EEF0FD] text-[#4361EE] animate-pulse' : 'bg-slate-50 text-slate-400')}>
+            <Volume2 className="h-5 w-5" />
+          </div>
+          <h2 className="flex-1 font-heading text-[22px] font-black leading-snug text-slate-900 md:text-[28px]">
+            {currentQuestion.question_text}
+          </h2>
+        </section>
+      )}
+
       {/* ── Main ── */}
-      <div style={{ minHeight: 480, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+      <div className="rounded-3xl border border-slate-200 bg-white px-6 py-10 shadow-sm" style={{ minHeight: 420, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
 
         {/* READING QUESTION */}
         {testState === 'READING_QUESTION' && (
@@ -307,9 +338,6 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
               <Volume2 style={{ width: 36, height: 36, color: '#4361EE' }} />
               <div style={{ position: 'absolute', inset: -4, borderRadius: '50%', border: '2px solid rgba(67,97,238,0.15)', animation: 'ping 1.5s infinite' }} />
             </div>
-            <h2 style={{ fontSize: 24, fontWeight: 700, color: '#1A1D2B', lineHeight: 1.6, fontStyle: 'italic', marginBottom: 16, fontFamily: 'Outfit, sans-serif' }}>
-              "{currentQuestion.question_text}"
-            </h2>
             <p style={{ fontSize: 13, fontWeight: 700, color: '#4361EE', textTransform: 'uppercase', letterSpacing: '0.15em', animation: 'pulse 2s infinite' }}>
               🔊 Giám khảo đang đọc câu hỏi...
             </p>
@@ -319,9 +347,6 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
         {/* READY TO ANSWER */}
         {testState === 'READY_TO_ANSWER' && (
           <div style={{ textAlign: 'center', maxWidth: 560 }}>
-            <h2 style={{ fontSize: 22, fontWeight: 700, color: '#1A1D2B', lineHeight: 1.5, fontStyle: 'italic', marginBottom: 8, fontFamily: 'Outfit, sans-serif' }}>
-              "{currentQuestion.question_text}"
-            </h2>
             <p style={{ fontSize: 13, color: '#64748B', marginBottom: 36, fontWeight: 600 }}>
               Nhấn nút Mic bên dưới hoặc phím <strong>Space</strong> để bắt đầu trả lời
             </p>
@@ -382,10 +407,7 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
 
         {/* USER SPEAKING */}
         {testState === 'USER_SPEAKING' && (
-          <div style={{ width: '100%', maxWidth: 560, textAlign: 'center' }}>
-            <p style={{ fontSize: 15, fontWeight: 600, color: '#374151', fontStyle: 'italic', marginBottom: 20, opacity: 0.7 }}>
-              "{currentQuestion.question_text}"
-            </p>
+          <div style={{ width: '100%', maxWidth: 800, textAlign: 'center' }}>
             {currentQuestion.part === 2 && cueCard && (
               <div style={{ opacity: 0.3, transform: 'scale(0.9)', marginBottom: 16 }}><CueCard topic={cueCard.topic} bullets={cueCard.bullets} /></div>
             )}
@@ -493,7 +515,26 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
         )}
 
         {/* ANALYZING */}
-        {testState === 'ANALYZING' && (
+        {testState === 'ANALYZING' && failedAssessments.length > 0 && (
+          <div className="mx-auto max-w-lg space-y-3 text-left">
+            {failedAssessments.map(recording => (
+              <div key={recording.key} className="space-y-1">
+                <p className="text-sm font-semibold text-slate-700">Câu {recording.questionNumber}</p>
+                <AssessmentRetry failure={recording.failure} onRetry={() => void assessRecording(recording)} />
+              </div>
+            ))}
+            {pendingAssessments === 0 && (
+              <button
+                type="button"
+                className="px-2 py-1 text-sm font-semibold text-slate-600 underline"
+                onClick={() => setFailedAssessments([])}
+              >
+                Hoàn tất với các câu đã chấm
+              </button>
+            )}
+          </div>
+        )}
+        {testState === 'ANALYZING' && failedAssessments.length === 0 && (
           <div style={{ textAlign: 'center' }}>
             <div style={{ width: 88, height: 88, borderRadius: 24, background: '#EEF0FD', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px', position: 'relative' }}>
               <Sparkles style={{ width: 40, height: 40, color: '#4361EE' }} />

@@ -1,0 +1,49 @@
+@startuml c4_4_deployment
+!include <C4/C4_Deployment>
+
+title LexiLearn — C4 Deployment · Production
+LAYOUT_LEFT_RIGHT()
+
+Deployment_Node(device, "Máy người học", "Windows / macOS / Android / iOS") {
+  Deployment_Node(browser, "Trình duyệt", "Chrome, Edge, Safari") {
+    Container(spa_rt, "Web SPA", "React 19 bundle", "MediaRecorder thu âm, JWT trong localStorage, fingerprint khách")
+  }
+}
+
+Deployment_Node(railway, "Railway", "PaaS") {
+  Deployment_Node(web_svc, "Service SPA tĩnh", "*.up.railway.app, suy ra từ CORS, repo chưa có config") {
+    Container(spa_static, "dist/", "vite build", "HTML, JS, CSS tĩnh")
+  }
+  Deployment_Node(api_svc, "Service backend", "Docker, backend/Dockerfile, healthcheck /health 100 s, restart ON_FAILURE") {
+    Deployment_Node(image, "Container", "python:3.11-slim-bookworm, ffmpeg, msodbcsql18") {
+      Container(api, "Backend API", "uvicorn 1 tiến trình, FastAPI", "Semaphore chấm 25, pool SQL 20 + 30, migrate_db lúc khởi động. DiagnosticEvaluator vì image không chứa models/")
+      Container(worker, "Task nền", "asyncio, mỗi 5 s", "Nhả giữ chỗ quá hạn, upload lại audio pending")
+    }
+  }
+}
+
+Deployment_Node(azure, "Microsoft Azure", "Managed PaaS") {
+  ContainerDb(sql, "Azure SQL Database", "SQL Server, *.database.windows.net", "Người dùng, phiên, câu trả lời, ledger, audit")
+  ContainerDb(blob, "Blob Storage", "container audio-recordings, private", "Audio WAV đã chuẩn hóa")
+}
+
+System_Ext(google, "Google Identity", "Cấp và ký ID token")
+System_Ext(openai, "OpenAI", "gpt-transcribe (STT mặc định), embedding và LLM dự phòng")
+System_Ext(groq, "Groq", "LLM chính openai/gpt-oss-120b")
+System_Ext(gemini, "Gemini", "Embedding chính, LLM dự phòng khi có trong LLM_PROVIDERS")
+
+Rel(spa_rt, spa_static, "Tải bundle", "HTTPS")
+Rel(spa_rt, api, "REST /api/v1, multipart audio, JWT", "HTTPS")
+Rel(spa_rt, google, "Đăng nhập, nhận ID token", "HTTPS")
+Rel(spa_rt, blob, "Phát lại audio", "HTTPS, SAS đọc 10 phút")
+Rel(api, google, "Kiểm chữ ký ID token", "HTTPS")
+Rel(api, sql, "Giao dịch answer, audit, ghi nợ", "ODBC 18, TDS 1433, TLS")
+Rel(api, blob, "Upload song song LLM, timeout 4 s", "HTTPS")
+Rel(worker, sql, "Quét pending", "ODBC 18")
+Rel(worker, blob, "Upload lại", "HTTPS")
+Rel(api, openai, "STT 90 s, embedding, LLM", "HTTPS, ResilientCall")
+Rel(api, groq, "LLM 30 s", "HTTPS, ResilientCall")
+Rel(api, gemini, "Embedding 8 s, LLM", "HTTPS, ResilientCall")
+
+SHOW_LEGEND()
+@enduml

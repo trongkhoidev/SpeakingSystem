@@ -1,3 +1,4 @@
+import type { TestQuestionResult } from '../../types/api';
 import { 
   Award, 
   Calendar, 
@@ -5,11 +6,10 @@ import {
   Download, 
   Share2,
   TrendingUp,
-  } from 'lucide-react';
+} from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '../../lib/utils';
 import { TestFeedbackPanel } from './TestFeedbackPanel';
-import type { TestQuestionResult } from '../../types/api';
 
 interface TestReportProps {
   date: string;
@@ -21,11 +21,14 @@ interface TestReportProps {
 export function TestReport({ date, overallBand, type, results }: TestReportProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  // Only answers with pronunciation evidence count; a null is not a zero.
+  const pronBands = (results ?? []).map((r) => r.pron_band).filter((v): v is number => v != null);
+
   const stats = [
     { label: 'Fluency', score: results?.length ? (results.reduce((acc, r) => acc + (r.fc_band || 0), 0) / results.length).toFixed(1) : '0.0', color: 'text-[#4361EE]' },
     { label: 'Lexical', score: results?.length ? (results.reduce((acc, r) => acc + (r.lr_band || 0), 0) / results.length).toFixed(1) : '0.0', color: 'text-[#7C3AED]' },
     { label: 'Grammar', score: results?.length ? (results.reduce((acc, r) => acc + (r.gra_band || 0), 0) / results.length).toFixed(1) : '0.0', color: 'text-[#F59E0B]' },
-    { label: 'Pronunciation', score: results?.length ? (results.reduce((acc, r) => acc + (r.pron_band || 0), 0) / results.length).toFixed(1) : '0.0', color: 'text-[#1A8F5C]' },
+    { label: (results ?? []).some(r => (r.speech_evidence ?? r.azure_pronunciation)?.diagnostic_only) ? 'Pronunciation (ước tính)' : 'Pronunciation', score: pronBands.length ? (pronBands.reduce((a, b) => a + b, 0) / pronBands.length).toFixed(1) : 'N/A', color: 'text-[#1A8F5C]' },
   ];
 
   return (

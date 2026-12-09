@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
   FileText, Plus, Pencil, Trash2, ChevronDown, ChevronUp,
-  Check, Search,
+  Check, Eye, EyeOff, Search
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';
@@ -175,6 +175,16 @@ export function ExamSetManagementPage() {
       fetchExamSets();
     } catch (e) {
       toast.error('Lỗi xóa bộ đề');
+    }
+  };
+
+  const handleToggleActive = async (es: ExamSetData) => {
+    try {
+      await api.put(`/admin/exam-sets/${es.id}`, { is_active: !es.is_active });
+      toast.success(es.is_active ? 'Đã ẩn bộ đề' : 'Đã kích hoạt bộ đề');
+      fetchExamSets();
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'Lỗi cập nhật trạng thái'));
     }
   };
 
@@ -516,6 +526,13 @@ export function ExamSetManagementPage() {
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                       <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleToggleActive(es); }}
+                          className="btn-action"
+                          title={es.is_active ? 'Ẩn bộ đề' : 'Hiện bộ đề'}
+                        >
+                          {es.is_active ? <Eye size={14} /> : <EyeOff size={14} />}
+                        </button>
                         <button onClick={(e) => { e.stopPropagation(); startEdit(es); }} className="btn-action"><Pencil size={14} /></button>
                         <button onClick={(e) => { e.stopPropagation(); handleDelete(es.id); }} className="btn-action" style={{ color: '#EF4444' }}><Trash2 size={14} /></button>
                       </div>

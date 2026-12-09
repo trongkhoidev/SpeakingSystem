@@ -1,0 +1,28 @@
+@startuml c4_1_context
+!include <C4/C4_Context>
+
+title LexiLearn — C4 Level 1 · System Context
+LAYOUT_TOP_DOWN()
+SHOW_PERSON_OUTLINE()
+
+Person(guest, "Khách", "Luyện nói và thi thử theo hạn mức")
+Person(learner, "Học viên", "Nộp bài nói, xem phản hồi và quản lý ví")
+Person(admin, "Quản trị viên", "Quản lý tài khoản, nạp gói, cấp token, CMS và audit")
+
+System(lexi, "LexiLearn", "Luyện nói IELTS, đánh giá FC/LR/GRA và hiển thị bằng chứng chẩn đoán")
+System_Ext(google, "Google Identity", "OAuth 2.0 / OIDC")
+System_Ext(openai, "OpenAI", "gpt-transcribe mặc định, embedding hoặc LLM theo cấu hình")
+System_Ext(llms, "Groq / Gemini / DeepSeek", "Đánh giá ngôn ngữ theo registry, Gemini có embedding")
+System_Ext(blob, "Azure Blob Storage", "Audio WAV riêng tư, SAS chỉ đọc 10 phút")
+System_Ext(bank, "Ngân hàng", "Chuyển khoản gói Basic/Plus")
+
+Rel(guest, lexi, "Dùng thử", "HTTPS")
+Rel(learner, lexi, "Ghi âm, nộp bài và xem kết quả", "HTTPS")
+Rel(admin, lexi, "Quản trị và truy vết", "HTTPS")
+Rel(learner, bank, "Nạp gói")
+Rel(lexi, google, "Xác thực danh tính", "OIDC")
+Rel(lexi, openai, "Gỡ băng và đánh giá theo cấu hình", "HTTPS")
+Rel(lexi, llms, "Embedding hoặc đánh giá ngôn ngữ", "HTTPS")
+Rel(lexi, blob, "Lưu audio và ký URL phát lại", "HTTPS")
+SHOW_LEGEND()
+@enduml

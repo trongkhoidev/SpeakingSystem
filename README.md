@@ -1,206 +1,71 @@
-<div align="center">
-  <h1>🎓 LexiLearn: Advanced IELTS Speaking System</h1>
-  <p><strong>A premium, AI-powered IELTS Speaking assessment and practice platform.</strong></p>
+# LexiLearn Speaking System
 
-  <p>
-    <img src="https://img.shields.io/badge/React-19-blue?style=for-the-badge&logo=react" alt="React" />
-    <img src="https://img.shields.io/badge/FastAPI-0.109+-009688?style=for-the-badge&logo=fastapi" alt="FastAPI" />
-    <img src="https://img.shields.io/badge/SQL_Server-Azure-0078D4?style=for-the-badge&logo=microsoft-sql-server" alt="SQL Server" />
-    <img src="https://img.shields.io/badge/OpenAI-Transcription-412991?style=for-the-badge&logo=openai" alt="OpenAI Transcription" />
-    <img src="https://img.shields.io/badge/Google_Gemini-GenAI-orange?style=for-the-badge&logo=google" alt="Google Gemini" />
-  </p>
-</div>
+LexiLearn hỗ trợ luyện nói và thi thử IELTS qua React 19, TypeScript và Vite. Backend FastAPI trên Python 3.11 dùng SQLAlchemy, ODBC 18, SQL Server và Azure Blob Storage riêng tư.
 
----
+## Luồng chấm bài
 
-## 📖 Introduction
+1. Frontend nộp audio cùng `Idempotency-Key`. Backend kiểm hạn mức, định dạng, 25 MiB và thời lượng 1–600 giây. FFmpeg chuyển audio thành WAV mono 16 kHz.
+2. OpenAI `gpt-transcribe` nhận prompt verbatim và ngữ cảnh câu hỏi. Gatekeeper dùng embedding để chặn bài lạc đề trước bước chấm LLM.
+3. LLM đánh giá FC, LR và GRA. Song song đó, GopEvaluator (khi có model trong `backend/models/phoneme`) hoặc DiagnosticEvaluator tạo bằng chứng phát âm, và WordChips đánh dấu neutral khi thiếu bằng chứng. Điểm PRON là `null` tới khi cổng hiệu chuẩn mở, xem [chấm phát âm](docs/pronunciation-scoring.md).
+4. Upload Blob chạy song song với LLM. Kết quả, audit và phần ghi nợ được lưu trong giao dịch SQL. Audio gặp lỗi upload ở trạng thái pending và được tiến trình FastAPI thử lại.
+5. Ví hiển thị lịch sử giữ chỗ, ghi nợ, hoàn giữ chỗ và cộng token. Thi thử giữ chỗ, tạo phiên và ghi nợ trong cùng giao dịch. Gói nạp có hạng thấp hơn bổ sung token đồng thời giữ gói hiện tại.
 
-**LexiLearn Speaking System** is an EdTech platform designed to simulate the IELTS Speaking Test environment. It combines **Speech Recognition (STT)**, transparent acoustic diagnostics, and **Large Language Models (LLMs)** to provide transcript-grounded learning feedback.
+## Chạy local
 
-Whether users are practicing a topic or taking a timed mock exam, the system evaluates language criteria and returns a compatibility pronunciation estimate. That estimate is diagnostic until a validated phoneme-level engine is added.
+Cần Python 3.11, Node.js, FFmpeg/ffprobe, ODBC 18 và container SQL Server local `english_learning_sqlserver` trên cổng 1433. Tạo `.env` ở thư mục gốc hoặc `backend/.env` (xem `backend/.env.example`; `backend/.env` ưu tiên hơn) với cấu hình SQL, JWT và thông tin nhà cung cấp. Đặt host SQL dev là `127.0.0.1,1433`. Chạy `cd backend && alembic upgrade head` (hoặc `python init_db.py`) để tạo/nâng cấp schema; `migrate_db.py` vẫn chạy lúc khởi động để áp dụng check constraint, index và trigger.
 
-## ⚙️ How It Works (System Architecture)
-
-The current C4 views (Context, Container, Component, Code, Dynamic and Deployment), with source references and editable PlantUML, are in [docs/architecture](docs/architecture/README.md).
-
-The system operates through a sophisticated, multi-stage pipeline:
-
-### 🏛️ High-Level Architecture Flow
-
-```mermaid
-graph TD
-    %% Entities
-    User((👨‍🎓 User))
-    FE[💻 React Frontend<br/>MediaRecorder API]
-    BE[⚙️ FastAPI Backend<br/>Token & Logic Service]
-    DB[(🗄️ SQL Server<br/>Wallets & Sessions)]
-    Whisper[☁️ OpenAI Transcription<br/>Authoritative Transcript]
-    LLM[🧠 Google Gemini<br/>Linguistic Evaluation]
-
-    %% Flow
-    User -- "Records Audio" --> FE
-    FE -- "Sends Audio Blob" --> BE
-    BE -- "Validates Tokens" --> DB
-    BE -- "Sends normalized WAV" --> Whisper
-    Whisper -- "Returns transcript &<br/>timing evidence" --> BE
-    BE -- "Sends Transcript" --> LLM
-    LLM -- "Returns Lexical/Grammar<br/>Analysis & Sub-bands" --> BE
-    BE -- "Aggregates Final<br/>IELTS Band Score" --> DB
-    BE -- "Sends JSON Result" --> FE
-    FE -- "Displays Color-Coded<br/>Feedback" --> User
-
-    %% Styling
-    classDef frontend fill:#61DAFB,stroke:#000,stroke-width:1px,color:#000;
-    classDef backend fill:#009688,stroke:#000,stroke-width:1px,color:#FFF;
-    classDef ai fill:#0078D4,stroke:#000,stroke-width:1px,color:#FFF;
-    classDef db fill:#F2C811,stroke:#000,stroke-width:1px,color:#000;
-    
-    class FE frontend;
-    class BE backend;
-    class Whisper,LLM ai;
-    class DB db;
-```
-
-### 🧠 The Assessment Pipeline
-
-1. **Audio Acquisition:** The React frontend captures user audio via the native `MediaRecorder` API, providing visual feedback of voice activity.
-2. **Authoritative Transcription:** The backend normalizes the recording to 16 kHz WAV and sends it to OpenAI `gpt-transcribe` with English and IELTS context hints. `whisper-1` remains selectable through `OPENAI_TRANSCRIPTION_MODEL` only for temporary timestamp compatibility. Acoustic values shown by the current UI are diagnostic proxies, not phoneme-level or official IELTS pronunciation scores.
-3. **Linguistic Evaluation:** The generated text transcript is forwarded to an LLM (Google Gemini / GPT-4o / DeepSeek). The AI acts as a certified IELTS examiner, analyzing the transcript for:
-   - Idiomatic language and high-level vocabulary (C1/C2 words).
-   - Complex grammatical structures vs. repeated simple sentences.
-   - Grammatical errors (and provides corrected suggestions).
-4. **Scoring & Aggregation:** The backend combines timing diagnostics with the LLM's linguistic metrics and returns the existing UI contract. Pronunciation remains explicitly marked diagnostic until a validated pronunciation engine or calibrated model is added.
-5. **Token Economy:** The transaction is logged, and tokens are deducted from the user's `UserTokenWallet` based on their active subscription tier.
-
-### 💰 Token Economy & Subscription Logic
-
-```mermaid
-sequenceDiagram
-    participant U as 👨‍🎓 User
-    participant F as 💻 Frontend
-    participant B as ⚙️ Backend
-    participant DB as 🗄️ Database
-
-    U->>F: Clicks "Start Practice/Test"
-    F->>B: Request Session Initialization
-    B->>DB: Fetch UserTokenWallet & Plan Code
-    
-    alt Insufficient Tokens
-        DB-->>B: Return Error (Balance < Cost)
-        B-->>F: HTTP 402 Payment Required
-        F-->>U: Prompt to Upgrade/Top-up Plan
-    else Sufficient Tokens
-        B->>DB: Deduct Tokens (Dynamic based on Tier)
-        B->>DB: Initialize TestSession
-        B-->>F: Session Started successfully
-        F-->>U: Begins recording
-    end
-```
-
-
-## ✨ Core Features
-
-### 🎙️ Student Capabilities
-* **Interactive Mock Exams:** Full simulations covering Part 1, Part 2 (Cue Card with 1-min prep), and Part 3.
-* **Targeted Practice:** Browse hundreds of topics and practice specific questions at will.
-* **Color-Coded Feedback:** Word-by-word recognition-confidence feedback and highlights for advanced vocabulary. The colors are not phoneme-level pronunciation grades.
-* **Token Wallet System:** A dynamic credit system where practices and tests cost tokens. Users can upgrade plans or claim daily guest rewards.
-* **Guest Trials:** Device-fingerprint-based tracking allows new users to try the system without creating an account.
-
-### 🛡️ Administrative Control
-* **Dashboard Overview:** Real-time metrics on user growth, active sessions, and revenue.
-* **Dynamic Subscription Plans:** Manage plan pricing (Free, Basic, Plus) and token consumption rates directly from the UI without touching code.
-* **User Management:** Inspect user test histories, grant/revoke tokens manually, and suspend abusive accounts.
-* **Question Bank Management:** Add, edit, or categorize IELTS questions and topics.
-
-## 🏗️ Technology Stack
-
-**Frontend Architecture:**
-* **React 19 & TypeScript:** Strongly typed, modern UI.
-* **Vite:** Blazing fast build tooling.
-* **Tailwind CSS & Framer Motion:** Responsive, glass-morphism designs with fluid micro-animations.
-* **Zustand / Context API:** Global state management for authentication and wallets.
-
-**Backend Architecture:**
-* **FastAPI (Python):** High-performance asynchronous API handling.
-* **SQLAlchemy & PyODBC:** ORM layer connecting to an **Azure SQL Server** database.
-* **JWT Authentication:** Secure, stateless session management with Google OAuth integration.
-
-**AI & External Services:**
-* **OpenAI Transcription:** `gpt-transcribe` is the default authoritative English transcript provider.
-* **Google Generative AI (Gemini):** Advanced semantic analysis and grammar correction.
-* **Browser Speech Recognition:** Optional local live preview; the saved transcript always comes from the backend provider.
-* **Azure Blob Storage:** Persistent storage for user audio records.
-
-## 🚀 Getting Started
-
-### 1. Prerequisites
-* Python 3.11+
-* Node.js 18+
-* An active **SQL Server** instance (e.g., Azure SQL).
-* API keys for **OpenAI** and the configured LLM provider (Google Gemini by default).
-
-### 2. Backend Setup
 ```bash
-# Navigate to backend
 cd backend
-
-# Create and activate virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Configure environment
-cp .env.example .env
-# --> Edit .env to add your SQL Server connection string and API keys
-
-# Apply database migrations (Alembic) and load starter questions (re-runnable)
-alembic upgrade head
-python seed_questions.py
-
-# Start the server (also runs `alembic upgrade head` on startup)
-python main.py
-# Server will start on http://localhost:8000
+python3.11 -m venv venv
+venv/bin/pip install -r requirements.txt
+DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib venv/bin/python main.py
 ```
 
-#### Database migrations
-Schema changes are managed with Alembic (`backend/alembic`, config in `backend/alembic.ini`; the URL is built from `app.core.config.settings`).
-* Apply: `alembic upgrade head` (the app also does this on every boot and refuses to start if a migration fails).
-* New change: `alembic revision -m "message"` and write the upgrade/downgrade by hand.
-* `0001` is an idempotent baseline: it creates missing tables and adds only the missing legacy columns.
-* `0002` renames `azure_result` to `speech_diagnostics` and drops the unused `completeness_score` on `practice_answers` and `test_answers`.
+Khởi động áp dụng migration expand. `/health` báo tiến trình sống, `/ready` kiểm SQL và cấu hình provider. Frontend có thể dùng mặc định `http://localhost:8000/api/v1` hoặc `VITE_API_URL`.
 
-**Production deploy note (one time):** the existing production database has no `alembic_version` table. No manual `alembic stamp` is needed: on first deploy `0001` runs idempotently against it (existing tables and columns are skipped), then `0002` applies. Take a database backup before the first deploy since `0002` drops a column.
-
-### 3. Frontend Setup
 ```bash
-# Navigate to frontend
 cd frontend
-
-# Install packages
-npm install
-
-# Configure environment
-cp .env.example .env
-# --> Ensure VITE_API_URL points to your backend (http://localhost:8000/api/v1)
-
-# Start development server
+npm ci
 npm run dev
-# App will be accessible at http://localhost:5173
 ```
 
-## 🗄️ Database Schema Snapshot
-The system relies on a tightly integrated relational schema:
-* `users`: OAuth integration and core profile.
-* `user_token_wallets`: Tracks balance, plan tiers, and billing cycles.
-* `practice_sessions` & `practice_answers`: Granular tracking of casual practice attempts.
-* `test_sessions` & `test_answers`: Official mock test attempts linking back to `exam_sets`.
-* `billing_plans`: Dynamic pricing configurations managed by admins.
+### Cấu hình AI và pipeline
 
-## 📜 License
+| Biến | Mặc định |
+| --- | --- |
+| `TRANSCRIPTION_PROVIDER`, `OPENAI_TRANSCRIPTION_MODEL` | `openai`, `gpt-transcribe` |
+| `LLM_PROVIDERS` | `groq,openai` |
+| `LLM_MODEL_GROQ`, `LLM_MODEL_OPENAI` | `openai/gpt-oss-120b`, `gpt-4o-mini` |
+| `LLM_MODEL_GEMINI`, `LLM_MODEL_DEEPSEEK` | `gemini-2.5-flash`, `deepseek-chat` |
+| `EMBEDDING_PROVIDERS` | `gemini,openai` |
+| `ASSESSMENT_CONCURRENCY`, `PROVIDER_CONCURRENCY` | 25, 25 |
+| `ASSESSMENT_QUEUE_TIMEOUT_SECONDS`, `PROVIDER_QUEUE_TIMEOUT_SECONDS` | 5 s, 5 s |
+| `OPENAI_TRANSCRIPTION_TIMEOUT_SECONDS`, `LLM_TIMEOUT_SECONDS`, `ASSESSMENT_TIMEOUT_SECONDS` | 90 s, 30 s, 120 s |
+| `CHARGE_OFF_TOPIC`, `DAILY_COST_ALERT_USD` | false, 27 USD |
+
+Đặt khóa cho provider được chọn, gồm `OPENAI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` hoặc `DEEPSEEK_API_KEY`. Blob dùng `AZURE_STORAGE_CONNECTION_STRING` và `AUDIO_STORAGE_BUCKET` mặc định `audio-recordings`. Adapter dev `TRANSCRIPTION_PROVIDER=local` dùng model faster-whisper có sẵn trong cache hoặc đường dẫn `LOCAL_WHISPER_MODEL`.
+
+## Kiểm thử và benchmark
+
+```bash
+cd backend
+venv/bin/python -m unittest discover -s tests
+INTEGRATION_DB=1 DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib venv/bin/python -m unittest discover -s tests
+```
+
+Bộ tích hợp tạo cơ sở dữ liệu riêng trên loopback. Chạy thêm `RUN_LOCAL_WHISPER=1 HF_HUB_OFFLINE=1` khi đã có weights local. Kiểm tra frontend với `npm run type-check`, `npm run lint` và `npm run build`.
+
+```bash
+# Từ thư mục gốc
+backend/venv/bin/python scripts/eval_golden.py backend/tests/fixtures
+DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib backend/venv/bin/python scripts/load_test.py --sql-server
+backend/venv/bin/python scripts/smoke_pipeline.py backend/tests/fixtures/golden_speech.wav
+```
+
+Golden nhận `manifest.jsonl` với `audio`, `reference`, `entities` và transcript ghi sẵn hoặc file `--hypotheses`. Dùng `--baseline` và `--gate` cho bộ chuẩn phát hành. Provider thật chỉ được chạy thủ công qua `smoke_pipeline.py --live`. Chạy smoke từ `backend/` nếu dùng `.env` trong thư mục đó.
+
+Các lớp chính nằm trong `backend/app/api`, `domain`, `integrations` và `infra`. Tài liệu bổ sung gồm [quyết định](docs/architecture/DECISIONS.md), [truy vết QA](docs/architecture/TRACEABILITY.md), [triển khai](docs/architecture/DEPLOY.md), [C4 component](docs/c4/c4_3_component_backend.svg), [C4 deployment](docs/c4/c4_4_deployment.svg) và [lược đồ SQL](backend/DATABASE_DOCUMENTATION.md).
+
+## License
+
 This project is proprietary and confidential. Unauthorized copying, distribution, or modification is strictly prohibited.
-
----
-*Built with ❤️ to empower language learners worldwide.*

@@ -1,135 +1,82 @@
 """Main FastAPI application."""
+import asyncio
+from contextlib import asynccontextmanager, suppress
+import logging
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
-from contextlib import asynccontextmanager
-import logging
-from pathlib import Path
-import warnings
-from app.core.config import settings
-from app.routes import main_router
 
-# Suppress minor runtime warnings that don't affect functionality
-warnings.filterwarnings("ignore", category=RuntimeWarning, module="pydub.*")
+from app.api import main_router
+from app.domain.health import readiness
+from app.domain.maintenance import maintain_pending_work
+from app.infra.config import settings
+from app.infra.observability import RequestCorrelation, configure_logging
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Manage app startup and shutdown."""
-    
+    configure_logging()
     if not settings.JWT_SECRET:
         raise RuntimeError("JWT_SECRET must be set; refusing to start with an empty signing secret")
-
-    # Log ngay lập tức để Railway biết app đang chạy
-    logger.info(f"🚀 {settings.APP_NAME} v{settings.APP_VERSION} starting...")
-    logger.info(f"🌐 Environment: {'Debug' if settings.DEBUG else 'Production'}")
-    logger.info(f"🔒 CORS Allowed Origins: {settings.CORS_ORIGINS}")
-    
-    # Apply pending schema migrations; a failure must stop startup.
+    app.state.migration_ok = False
+    maintenance = None
     try:
-        from alembic import command
-        from alembic.config import Config
+        from migrate_db import migrate
 
-        alembic_cfg = Config(str(Path(__file__).resolve().parent / "alembic.ini"))
-        alembic_cfg.attributes["configure_logger"] = False
-        command.upgrade(alembic_cfg, "head")
-        logger.info("✅ Database migrations up to date")
-    except Exception:
-        logger.exception("❌ Database migration failed; aborting startup")
-        raise
-
-    logger.info("✅ App ready — database will connect on first request")
-    
-    yield
-    
-    # Shutdown
-    logger.info("Shutting down services...")
+        await asyncio.to_thread(migrate)
+        app.state.migration_ok = True
+        maintenance = asyncio.create_task(maintain_pending_work())
+    except Exception as error:
+        logger.error("migration_failed", extra={"error_type": type(error).__name__}, exc_info=True)
+    try:
+        yield
+    finally:
+        if maintenance:
+            maintenance.cancel()
+            with suppress(asyncio.CancelledError):
+                await maintenance
 
 
-
-# Create FastAPI app
-app = FastAPI(
-    title=settings.APP_NAME,
-    version=settings.APP_VERSION,
-    debug=settings.DEBUG,
-    lifespan=lifespan,
-)
-
-# ============ MIDDLEWARE SETUP ============
-
-# CORS configuration
+app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION, lifespan=lifespan)
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Total-Count"],
+    CORSMiddleware, allow_origins=settings.CORS_ORIGINS, allow_credentials=True,
+    allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Total-Count", "X-Request-ID", "Retry-After"],
 )
+app.add_middleware(RequestCorrelation)
 
-# Trusted host middleware (optional security)
-app.add_middleware(
-    TrustedHostMiddleware,
-    allowed_hosts=["*"],
-)
-
-
-# ============ ERROR HANDLERS ============
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    """Handle uncaught exceptions."""
-    
-    logger.exception("Unhandled exception: %s", exc)
-    
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error"},
-    )
+    logger.error("unhandled_request_exception", extra={"error_type": type(exc).__name__})
+    headers = {"X-Request-ID": request.state.request_id} if hasattr(request.state, "request_id") else None
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"}, headers=headers)
 
-
-# ============ ROUTES ============
 
 app.include_router(main_router)
 
 
 @app.get("/health", tags=["health"])
 async def health_check():
-    """Health check endpoint."""
-    
-    return {
-        "status": "healthy",
-        "service": settings.APP_NAME,
-        "version": settings.APP_VERSION,
-    }
+    return {"status": "healthy", "service": settings.APP_NAME, "version": settings.APP_VERSION}
+
+
+@app.get("/ready", tags=["health"])
+async def ready_check(request: Request):
+    result = await readiness(getattr(request.app.state, "migration_ok", False))
+    if result["status"] != "ready":
+        logger.warning("readiness_degraded", extra=result)
+    return JSONResponse(result, status_code=200 if result["status"] == "ready" else 503)
 
 
 @app.get("/", tags=["root"])
 async def root():
-    """Root endpoint with API documentation."""
-    
-    return {
-        "message": f"Welcome to {settings.APP_NAME}",
-        "docs": "/docs",
-        "version": settings.APP_VERSION,
-    }
+    return {"message": f"Welcome to {settings.APP_NAME}", "docs": "/docs", "version": settings.APP_VERSION}
 
 
 if __name__ == "__main__":
     import uvicorn
-    
-    uvicorn.run(
-        "main:app",
-        host=settings.HOST,
-        port=settings.PORT,
-        reload=settings.DEBUG,
-    )
+
+    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=settings.DEBUG)

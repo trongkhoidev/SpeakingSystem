@@ -127,7 +127,7 @@ export function TestExamPage() {
   useEffect(() => {
     fetchHistory();
     fetchExamSets();
-  }, [fetchHistory, fetchExamSets]);
+  }, [fetchExamSets, fetchHistory]);
 
   const startTest = async (config: StartTestConfig) => {
     if (isStartingTest) return;

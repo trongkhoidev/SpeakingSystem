@@ -1,3 +1,4 @@
+import type { LegacyTranscriptWord, SpeechEvidence, TranscriptWord } from '@/lib/assessment';
 /**
  * Shared API payload types. Derived from backend/app routes and pydantic models
  * and from how the pages consume each field.
@@ -33,6 +34,8 @@ export interface UsageInfo {
   facebook_rewarded?: boolean;
   x_rewarded?: boolean;
   expires_at?: string | null;
+  available_token_balance?: number;
+  social_reward_enabled?: boolean;
 }
 
 export interface TrialStatus {
@@ -105,7 +108,7 @@ export interface IELTSAssessmentResult {
   thought_process?: string | null;
   content_errors?: string | null;
   upgrader?: Upgrader | null;
-  color_coded_transcript?: ColorCodedWord[] | null;
+  color_coded_transcript?: (TranscriptWord | LegacyTranscriptWord)[] | null;
   audio_url?: string | null;
 }
 
@@ -118,11 +121,12 @@ export interface TestQuestionResult {
   fc_band: number;
   lr_band: number;
   gra_band: number;
-  pron_band: number;
+  pron_band: number | null;
   student_transcript: string;
   audio_url: string | null;
-  word_details: ColorCodedWord[] | null;
-  azure_pronunciation: AzurePronunciation | null;
+  word_details: (TranscriptWord | LegacyTranscriptWord)[] | null;
+  azure_pronunciation: SpeechEvidence | null;
+  speech_evidence?: SpeechEvidence | null;
   feedback_json: FeedbackJson | null;
   thought_process?: string;
   content_errors?: string;
@@ -194,6 +198,7 @@ export interface AdminDashboardData {
     activity: { date: string; practices: number; tests: number; total?: number }[];
   };
   logic?: unknown;
+  generatedAt?: string;
 }
 
 export interface AdminUser {

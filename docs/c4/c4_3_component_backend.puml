@@ -1,0 +1,63 @@
+@startuml c4_3_component_backend
+!include <C4/C4_Component>
+
+title LexiLearn — C4 Level 3 · Backend Components
+LAYOUT_TOP_DOWN()
+
+Container(spa, "Web SPA", "React 19, TypeScript", "P7 API client và các module giao diện")
+Container_Boundary(api, "FastAPI") {
+  Boundary(api_layer, "API") {
+    Component(routes, "A1 Routers", "app/api", "HTTP validation và gọi domain")
+    Component(auth, "A2 Auth / RBAC", "api/deps.py", "JWT, quyền admin và principal")
+  }
+  Boundary(domain_layer, "Domain") {
+    Component(assess, "D1 Assessment / Submission", "asyncio", "Hạn mức đồng thời, idempotency, timeout, audio và kết quả")
+    Component(gate, "D2 Gatekeeper", "Cosine similarity", "Embedding rẻ, fail fast khi lạc đề")
+    Component(scoring, "D3 Scoring · D4 Linguistic · D5 Feedback", "Pydantic", "FC/LR/GRA, dữ liệu chẩn đoán và transcript")
+    Component(exams, "D6 Practice / Mock Exam · D9 Guest Trial", "Python", "Phiên, hạn mức và báo cáo")
+    Component(wallet, "D7 Token Wallet · D8 Subscription · D10 Admin", "Python", "Giữ chỗ, ledger, nạp gói, CMS và audit")
+  }
+  Boundary(integration_layer, "Integration") {
+    Component(audio, "I1 Audio Transcoding", "ffprobe / FFmpeg", "Magic bytes, 1–600 s, WAV mono 16 kHz")
+    Component(stt, "I2 Speech-to-Text", "Transcriber port", "OpenAI gpt-transcribe mặc định, faster-whisper dev")
+    Component(pron, "I3 Pronunciation", "PronunciationEvaluator", "GopEvaluator ONNX khi có model, DiagnosticEvaluator dự phòng; PRON chờ cổng hiệu chuẩn")
+    Component(llm, "I4 LLM", "LLMProvider registry", "Groq, OpenAI, Gemini, DeepSeek")
+    Component(storage, "Embedding / Blob adapters", "SDK clients", "Batch embedding, upload và SAS")
+    Component(resilience, "I5 ResilientCall", "asyncio", "Timeout, retry, breaker và semaphore theo provider")
+  }
+  Boundary(infra_layer, "Infrastructure") {
+    Component(repo, "R1 Data Access", "SQLAlchemy repositories", "Migrate expand, answer, wallet và audit")
+    Component(config, "R3 Configuration", "Pydantic Settings", "Model, provider, giới hạn và chi phí")
+    Component(logs, "R4 Observability", "JSON logs + SQL audit", "Request ID, giá, latency, /health và /ready")
+  }
+}
+ContainerDb(db, "SQL Server", "ODBC 18", "Ledger, reservations, submissions, answers và audit")
+System_Ext(providers, "AI, Google Identity và Azure Blob", "HTTPS")
+
+Rel(spa, routes, "REST và multipart")
+Rel(routes, auth, "Depends")
+Rel(routes, assess, "Nộp audio")
+Rel(routes, exams, "Practice/test")
+Rel(routes, wallet, "Billing/admin")
+Rel(assess, wallet, "Giữ chỗ và ghi nợ practice")
+Rel(exams, wallet, "Tạo phiên và ghi nợ mock exam")
+Rel(assess, gate, "Xét liên quan")
+Rel(assess, scoring, "Chấm và chuẩn hóa kết quả")
+Rel(assess, audio, "Kiểm tra và chuyển mã")
+Rel(assess, stt, "Gỡ băng")
+Rel(assess, pron, "Chấm phát âm song song LLM")
+Rel(scoring, llm, "Chấm ngôn ngữ")
+Rel(gate, storage, "Embedding")
+Rel(assess, storage, "Upload đồng thời với LLM")
+Rel(stt, resilience, "Gọi STT")
+Rel(llm, resilience, "Gọi LLM")
+Rel(storage, resilience, "Gọi embedding / Blob")
+Rel(resilience, providers, "HTTPS")
+Rel(assess, repo, "Claim, answer và audit")
+Rel(wallet, repo, "Giao dịch SQL")
+Rel(exams, repo, "Phiên và báo cáo")
+Rel(repo, db, "ODBC")
+Rel(resilience, config, "Cấu hình runtime")
+Rel(assess, logs, "Latency, provider và chi phí")
+SHOW_LEGEND()
+@enduml
