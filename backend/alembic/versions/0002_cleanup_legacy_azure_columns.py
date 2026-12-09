@@ -38,3 +38,5 @@ def downgrade() -> None:
             op.execute(sa.text(f"EXEC sp_rename '{table}.speech_diagnostics', 'azure_result', 'COLUMN'"))
         if "completeness_score" not in cols:
             op.add_column(table, sa.Column("completeness_score", sa.DECIMAL(5, 1), nullable=True))
+            # Every stored value was the hardcoded 100.0, so this restores the data exactly.
+            op.execute(sa.text(f"UPDATE {table} SET completeness_score = 100.0"))

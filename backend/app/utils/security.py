@@ -20,6 +20,9 @@ def create_access_token(
         
     to_encode.update({"exp": expire})
     
+    if not settings.JWT_SECRET:
+        raise RuntimeError("JWT_SECRET is not set; refusing to sign tokens with an empty key")
+
     encoded_jwt = jwt.encode(
         to_encode, 
         settings.JWT_SECRET, 

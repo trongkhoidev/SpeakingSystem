@@ -31,8 +31,12 @@ python3 -m pip install --upgrade pip setuptools -q
 # Install requirements with flexible versions
 python3 -m pip install -q -r requirements.txt
 echo "✅ Backend dependencies installed"
-cp .env.example .env
-echo "⚠️  Please edit backend/.env with your API keys"
+if [ -f .env ]; then
+    echo "ℹ️  backend/.env already exists; leaving it untouched"
+else
+    cp .env.example .env
+    echo "⚠️  Please edit backend/.env with your API keys"
+fi
 deactivate
 
 # Setup Frontend
