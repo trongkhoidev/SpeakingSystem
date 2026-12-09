@@ -1,4 +1,4 @@
-import type { LegacyTranscriptWord, SpeechEvidence, TranscriptWord } from '@/lib/assessment';
+import type { TestQuestionResult } from '../../types/api';
 import { 
   Award, 
   Calendar, 
@@ -11,30 +11,11 @@ import { useState } from 'react';
 import { cn } from '../../lib/utils';
 import { TestFeedbackPanel } from './TestFeedbackPanel';
 
-interface QuestionResult {
-  id: string;
-  question: string;
-  part: number;
-  overall_band: number;
-  fc_band: number;
-  lr_band: number;
-  gra_band: number;
-  pron_band: number | null;
-  student_transcript: string;
-  audio_url: string | null;
-  word_details: (TranscriptWord | LegacyTranscriptWord)[] | null;
-  azure_pronunciation: SpeechEvidence;
-  speech_evidence?: SpeechEvidence | null;
-  feedback_json: any;
-  thought_process?: string;
-  content_errors?: string;
-}
-
 interface TestReportProps {
   date: string;
   overallBand: number;
   type: string;
-  results: QuestionResult[];
+  results: TestQuestionResult[];
 }
 
 export function TestReport({ date, overallBand, type, results }: TestReportProps) {

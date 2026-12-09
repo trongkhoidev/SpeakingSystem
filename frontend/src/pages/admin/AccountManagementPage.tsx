@@ -14,27 +14,47 @@ import {
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';
+import type { AdminUser, AdminUserDetail, PendingBillingRequest } from '../../types/api';
 
 type TabType = 'all' | 'pending';
+
+/** Approve or reject a pending billing request, toast the outcome, then run onDone on success. */
+async function reviewBillingRequest(
+  id: string,
+  action: 'approve' | 'reject',
+  onDone: () => void | Promise<void>,
+) {
+  const msg = action === 'approve'
+    ? { ok: 'Đã phê duyệt gói đăng ký', fail: 'Phê duyệt thất bại' }
+    : { ok: 'Đã từ chối yêu cầu', fail: 'Từ chối thất bại' };
+  try {
+    await api.post(`/admin/billing/requests/${id}/${action}`);
+    toast.success(msg.ok);
+    await onDone();
+  } catch {
+    toast.error(msg.fail);
+  }
+}
 
 export function AccountManagementPage() {
   const [activeTab, setActiveTab] = useState<TabType>('all');
   const [loading, setLoading] = useState(true);
-  const [users, setUsers] = useState<any[]>([]);
-  const [pendingRequests, setPendingRequests] = useState<any[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [pendingRequests, setPendingRequests] = useState<PendingBillingRequest[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterRole, setFilterRole] = useState('all');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const closeUserDetail = useCallback(() => setSelectedUserId(null), []);
 
 
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
       if (activeTab === 'all') {
-        const res = await api.get('/admin/users');
+        const res = await api.get<AdminUser[]>('/admin/users');
         setUsers(res.data);
       } else {
-        const res = await api.get('/admin/billing/pending');
+        const res = await api.get<PendingBillingRequest[]>('/admin/billing/pending');
         setPendingRequests(res.data);
       }
     } catch (err) {
@@ -50,25 +70,13 @@ export function AccountManagementPage() {
     fetchData();
   }, [fetchData]);
 
-  const handleApprove = async (id: string) => {
-    try {
-      await api.post(`/admin/billing/requests/${id}/approve`);
-      toast.success('Đã phê duyệt gói đăng ký');
-      fetchData();
-    } catch (err) {
-      toast.error('Phê duyệt thất bại');
-    }
-  };
+  useEffect(() => {
+    setSelectedUserId(null);
+    fetchData();
+  }, [fetchData]);
 
-  const handleReject = async (id: string) => {
-    try {
-      await api.post(`/admin/billing/requests/${id}/reject`);
-      toast.success('Đã từ chối yêu cầu');
-      fetchData();
-    } catch (err) {
-      toast.error('Từ chối thất bại');
-    }
-  };
+  const handleApprove = (id: string) => reviewBillingRequest(id, 'approve', fetchData);
+  const handleReject = (id: string) => reviewBillingRequest(id, 'reject', fetchData);
 
   const filteredUsers = users.filter(u => {
     const matchesSearch = (u.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -387,7 +395,7 @@ export function AccountManagementPage() {
           <div style={{ width: 400, flexShrink: 0, borderLeft: '1px solid #E2E8F0', background: '#fff' }} className="animate-slide-left">
             <UserDetailPanel
               userId={selectedUserId}
-              onClose={() => setSelectedUserId(null)}
+              onClose={closeUserDetail}
               onUpdate={fetchData}
               activeTab={activeTab}
               pendingRequest={pendingRequests.find(r => r.user_id === selectedUserId)}
@@ -405,17 +413,17 @@ function UserDetailPanel({ userId, onClose, onUpdate, activeTab, pendingRequest 
   onClose: () => void,
   onUpdate: () => void,
   activeTab?: string,
-  pendingRequest?: any
+  pendingRequest?: PendingBillingRequest
 }) {
   const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<AdminUserDetail | null>(null);
   const [updating, setUpdating] = useState(false);
 
 
   const fetchUserDetail = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await api.get(`/admin/users/${userId}/detail`);
+      const res = await api.get<AdminUserDetail>(`/admin/users/${userId}/detail`);
       setData(res.data);
     } catch (err) {
       toast.error('Không thể tải chi tiết');
@@ -445,6 +453,7 @@ function UserDetailPanel({ userId, onClose, onUpdate, activeTab, pendingRequest 
 
   if (loading) return <div className="card shadow-premium" style={{ height: 500, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div className="skeleton" style={{ width: '80%', height: '80%' }} /></div>;
 
+  if (!data) return null;
   const { user, wallet, stats, subscription_history } = data;
 
   return (
@@ -492,15 +501,11 @@ function UserDetailPanel({ userId, onClose, onUpdate, activeTab, pendingRequest 
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
                 <button
-                  onClick={() => {
-                    api.post(`/admin/billing/requests/${pendingRequest.id}/approve`).then(() => { toast.success('Duyệt thành công'); onUpdate(); onClose(); });
-                  }}
+                  onClick={() => reviewBillingRequest(pendingRequest.id, 'approve', () => { onUpdate(); onClose(); })}
                   style={{ flex: 1, padding: '8px', borderRadius: 8, background: '#10B981', color: '#fff', border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                 >Duyệt</button>
                 <button
-                  onClick={() => {
-                    api.post(`/admin/billing/requests/${pendingRequest.id}/reject`).then(() => { toast.success('Đã từ chối'); onUpdate(); onClose(); });
-                  }}
+                  onClick={() => reviewBillingRequest(pendingRequest.id, 'reject', () => { onUpdate(); onClose(); })}
                   style={{ flex: 1, padding: '8px', borderRadius: 8, background: '#fff', color: '#EF4444', border: '1px solid #FEE2E2', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                 >Từ chối</button>
               </div>
@@ -600,7 +605,7 @@ function UserDetailPanel({ userId, onClose, onUpdate, activeTab, pendingRequest 
           </div>
           <div style={{ maxHeight: 150, overflowY: 'auto', border: '1px solid #F1F5F9', borderRadius: 10 }}>
             {subscription_history.length > 0 ? (
-              subscription_history.map((h: any) => (
+              subscription_history.map((h) => (
                 <div key={h.id} style={{ padding: '8px 12px', borderBottom: '1px solid #F1F5F9', display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
                   <div>
                     <div style={{ fontWeight: 700 }}>{h.plan_code.toUpperCase()}</div>

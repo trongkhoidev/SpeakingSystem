@@ -76,8 +76,8 @@ export function TestRunner({ sessionId, questions, onComplete }: TestRunnerProps
   const [failedAssessments, setFailedAssessments] = useState<(ExamRecording & { failure: RecordingFailure })[]>([]);
   const [extendCount, setExtendCount] = useState(0); // Max 2 extends per question
 
-  const countdownRef = useRef<any>(null);
-  const ttsTimeoutRef = useRef<any>(null);
+  const countdownRef = useRef<ReturnType<typeof setInterval>>(undefined);
+  const ttsTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const currentQuestion = questions[idx];
   const cueCard = currentQuestion ? parseCueCard(currentQuestion) : null;

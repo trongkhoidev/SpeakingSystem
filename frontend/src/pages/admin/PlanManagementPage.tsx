@@ -12,12 +12,13 @@ import {
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';
+import type { AdminPlan } from '../../types/api';
 
 export function PlanManagementPage() {
   const [loading, setLoading] = useState(true);
-  const [plans, setPlans] = useState<any[]>([]);
+  const [plans, setPlans] = useState<AdminPlan[]>([]);
   const [editingPlan, setEditingPlan] = useState<string | null>(null);
-  const [editValues, setEditValues] = useState<any>({});
+  const [editValues, setEditValues] = useState<Partial<AdminPlan>>({});
 
   useEffect(() => {
     fetchPlans();
@@ -35,7 +36,7 @@ export function PlanManagementPage() {
     }
   };
 
-  const startEdit = (plan: any) => {
+  const startEdit = (plan: AdminPlan) => {
     setEditingPlan(plan.code);
     setEditValues({ ...plan });
   };

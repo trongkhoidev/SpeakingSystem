@@ -12,7 +12,7 @@ LexiLearn hỗ trợ luyện nói và thi thử IELTS qua React 19, TypeScript v
 
 ## Chạy local
 
-Cần Python 3.11, Node.js, FFmpeg/ffprobe, ODBC 18 và container SQL Server local `english_learning_sqlserver` trên cổng 1433. Tạo `backend/.env` local với cấu hình SQL, JWT và thông tin nhà cung cấp. Đặt host SQL dev là `127.0.0.1,1433`.
+Cần Python 3.11, Node.js, FFmpeg/ffprobe, ODBC 18 và container SQL Server local `english_learning_sqlserver` trên cổng 1433. Tạo `.env` ở thư mục gốc hoặc `backend/.env` (xem `backend/.env.example`; `backend/.env` ưu tiên hơn) với cấu hình SQL, JWT và thông tin nhà cung cấp. Đặt host SQL dev là `127.0.0.1,1433`. Chạy `cd backend && alembic upgrade head` (hoặc `python init_db.py`) để tạo/nâng cấp schema; `migrate_db.py` vẫn chạy lúc khởi động để áp dụng check constraint, index và trigger.
 
 ```bash
 cd backend

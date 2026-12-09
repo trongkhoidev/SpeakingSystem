@@ -1,0 +1,126 @@
+@startuml 08-c4-component
+!include _c4style.iuml
+top to bottom direction
+title Backend API Components [C4 Level 3] - LexiLearn
+rectangle "$el('Web App', 'Container: React / TypeScript', 'Calls the application API.')" as spa
+rectangle "$bnd('Backend API', 'Container: Python / FastAPI')" <<boundary>> as api {
+  component "$el('Authentication & Access', 'Component: auth_routes.py / security.py', 'Google and fingerprint-based guest login;\nJWT creation, identity and role dependencies.')" as auth
+  component "$el('Practice & Exam API', 'Component: speech_routes.py / test_routes.py', 'Checks access, charges practice / test start,\ncreates sessions and submits assessments.')" as exams
+  component "$el('Content & History API', 'Component: practice / topic / question / user routes', 'Topics, custom questions, practice sessions,\nprofile, history and dashboard queries.')" as content
+  component "$el('Billing & Administration', 'Component: billing_routes.py / admin_routes.py', 'Plan requests, manual approvals, account\nand content management, token allocation.')" as admin
+  component "$el('Playback API', 'Component: audio_routes.py', 'Checks practice-answer ownership;\nreturns a time-limited signed audio URL.')" as playback
+  component "$el('Tokens & Trial Quotas', 'Component: TokenService / TrialService', 'Wallet charges, plan rules, rewards\nand fingerprint-based trial quotas.')" as tokens
+  component "$el('Mock Exam Lifecycle', 'Component: TestService', 'Chooses exam questions, completes\nsessions and assembles reports.')" as tests
+  component "$el('Dashboard Aggregation', 'Component: DashboardService', 'Queries learning activity, trends\nand score estimates.')" as dashboard
+  rectangle "$el('Answer Assessment', 'Component group: expanded in view 10', 'Normalizes audio, transcribes, checks relevance,\nbuilds diagnostics, evaluates and persists.\nExpanded in 10-c4-assessment-component.')" as assess
+  component "$el('Recording Storage', 'Component: BlobService', 'Optional upload, signed read URL\ngeneration and recording deletion.')" as blobs
+}
+database "$el('Application Database', 'Container: Azure SQL / SQL Server', 'Application records via ORM models.')" as db
+database "$el('Recording Store', 'Container: Azure Blob Storage', 'Normalized recordings.')" as store
+rectangle "$el('Google Identity', 'External Software System', 'Identity verification keys.')" <<ext>> as google
+rectangle "$el('AI Providers', 'External Software Systems', 'OpenAI transcription; Gemini embeddings;\nGemini / OpenAI / DeepSeek / Groq evaluation.')" <<ext>> as ai
+' spa .[norank].> auth : $rel('Signs in / retrieves identity', 'JSON / HTTP(S)')
+spa .[norank].> auth : R01: Signs in\n<size:8>[HTTP(S)]</size>
+' spa .[norank].> exams : $rel('Practises and runs mock exams', 'JSON / multipart / HTTP(S)')
+spa .[norank].> exams : R02: Submits answers\n<size:8>[HTTP(S)]</size>
+' spa .[norank].> content : $rel('Queries and manages learning\ncontent', 'JSON / HTTP(S)')
+spa .[norank].> content : R03: Loads content\n<size:8>[HTTP(S)]</size>
+' spa .[norank].> admin : $rel('Requests upgrades /\nadministers', 'JSON / HTTP(S)')
+spa .[norank].> admin : R04: Manages plans\n<size:8>[HTTP(S)]</size>
+' auth .[norank].> google : $rel('Verifies Google ID tokens\nusing', 'HTTPS / google-auth')
+auth .[norank].> google : R05: Verifies token\n<size:8>[HTTPS]</size>
+' auth .[norank].> tokens : $rel('Creates / checks guest trial\nstate', 'TrialService Python calls')
+auth .[norank].> tokens : R06: Checks trial
+' exams .[norank].> tokens : $rel('Checks quotas / consumes\ntokens', 'Python calls')
+exams .[norank].> tokens : R07: Charges quota
+' admin .[norank].> tokens : $rel('Uses plan and wallet rules', 'Python calls')
+admin .[norank].> tokens : R08: Applies plan
+' exams .[norank].> tests : $rel('Creates / completes exams and\nreports', 'Python calls')
+exams .[norank].> tests : R09: Runs exams
+' exams .[norank].> assess : $rel('Assesses one spoken answer', 'Async Python call')
+exams .[norank].> assess : R10: Assesses answer
+' content .[norank].> dashboard : $rel('Aggregates progress', 'Python calls')
+content .[norank].> dashboard : R11: Loads progress
+' playback .[norank].> blobs : $rel('Generates signed URL after\nownership check', 'Python call')
+playback .[norank].> blobs : R12: Signs playback
+' assess .[norank].> blobs : $rel('Uploads normalized audio if\npersisting', 'Python call')
+assess .[norank].> blobs : R13: Uploads audio
+' assess .[norank].> ai : $rel('Transcribes, checks relevance\nand evaluates', 'HTTPS')
+assess .[norank].> ai : R14: Runs AI analysis\n<size:8>[HTTPS]</size>
+' blobs .[norank].> store : $rel('Uploads / deletes recordings', 'Azure Blob SDK / HTTPS')
+blobs .[norank].> store : R15: Stores audio\n<size:8>[HTTPS]</size>
+' auth .[norank].> db : $rel('Reads / writes users and trial\nlinking', 'SQLAlchemy')
+auth .[norank].> db : R16: Users / trials\n<size:8>[SQLAlchemy]</size>
+' exams .[norank].> db : $rel('Creates practice sessions /\nvalidates exam ownership', 'SQLAlchemy')
+exams .[norank].> db : R17: Sessions\n<size:8>[SQLAlchemy]</size>
+' content .[norank].> db : $rel('Queries / updates content and\nhistory', 'SQLAlchemy')
+content .[norank].> db : R18: Content / history\n<size:8>[SQLAlchemy]</size>
+' admin .[norank].> db : $rel('Updates plans, approvals and\naudit records', 'SQLAlchemy')
+admin .[norank].> db : R19: Plans / audits\n<size:8>[SQLAlchemy]</size>
+' playback .[norank].> db : $rel('Checks answer and session\nownership', 'SQLAlchemy')
+playback .[norank].> db : R20: Checks ownership\n<size:8>[SQLAlchemy]</size>
+' tokens .[norank].> db : $rel('Reads / writes wallets and\nquotas', 'SQLAlchemy')
+tokens .[norank].> db : R21: Wallets / quotas\n<size:8>[SQLAlchemy]</size>
+' tests .[norank].> db : $rel('Reads / writes exams and\nanswers', 'SQLAlchemy')
+tests .[norank].> db : R22: Exams / answers\n<size:8>[SQLAlchemy]</size>
+' dashboard .[norank].> db : $rel('Aggregates activity and scores', 'SQLAlchemy')
+dashboard .[norank].> db : R23: Reads scores\n<size:8>[SQLAlchemy]</size>
+' assess .[norank].> db : $rel('Persists relevant\nregistered-user answers', 'SQLAlchemy')
+assess .[norank].> db : R24: Saves answer\n<size:8>[SQLAlchemy]</size>
+' Layout only: hidden links do not represent dependencies.
+auth -[hidden]right- exams
+exams -[hidden]right- content
+content -[hidden]right- admin
+admin -[hidden]right- playback
+tokens -[hidden]right- tests
+tests -[hidden]right- assess
+assess -[hidden]right- dashboard
+dashboard -[hidden]right- blobs
+google -[hidden]right- db
+db -[hidden]right- ai
+ai -[hidden]right- store
+spa -[hidden]down- content
+auth -[hidden]down- tokens
+tokens -[hidden]down- google
+legend bottom left
+<size:13><b>Component View: Backend API</b></size>
+<size:9>Scope: Backend API. Answer Assessment groups assessment components expanded in view 10; shared Recording Storage is shown separately. Shared auth dependencies are omitted for readability.</size>
+
+<size:9>Read top to bottom. Rxx identifies a dependency, not execution order.</size>
+<size:9>Blue: in scope | Grey: external | Green: person | Dashed arrow: source uses target</size>
+<size:9>Boxes: labelled element type; thin rounded frame: scope; cylinder: data store; tabbed box: component.</size>
+<size:9>Solid border: element / scope boundary; box size: text fit only; arrowhead: dependency target.</size>
+<size:9>Browser / terminal icons identify client / server roles; they do not add another element.</size>
+<size:9>Answer Assessment rectangle is a collapsed component group, not an additional component.</size>
+<size:9>All components use Python / FastAPI unless stated; file and class names identify implementation.</size>
+<size:9>API = application programming interface; JWT = JSON Web Token; JSON = JavaScript Object Notation.</size>
+<size:9>HTTP(S) = HTTP locally / HTTPS when configured; SQL = Structured Query Language; ORM = object-relational mapping.</size>
+<size:9>LLM = large language model; SAS = shared access signature; SDK = software development kit.</size>
+
+|= ID |= Source → Target |= Relationship |= Technology |
+| R01 | Web App → Authentication & Access | Signs in / retrieves identity | JSON / HTTP(S) |
+| R02 | Web App → Practice & Exam API | Practises and runs mock exams | JSON / multipart / HTTP(S) |
+| R03 | Web App → Content & History API | Queries and manages learning content | JSON / HTTP(S) |
+| R04 | Web App → Billing & Administration | Requests upgrades / administers | JSON / HTTP(S) |
+| R05 | Authentication & Access → Google Identity | Verifies Google ID tokens using | HTTPS / google-auth |
+| R06 | Authentication & Access → Tokens & Trial Quotas | Creates / checks guest trial state | TrialService Python calls |
+| R07 | Practice & Exam API → Tokens & Trial Quotas | Checks quotas / consumes tokens | Python calls |
+| R08 | Billing & Administration → Tokens & Trial Quotas | Uses plan and wallet rules | Python calls |
+| R09 | Practice & Exam API → Mock Exam Lifecycle | Creates / completes exams and reports | Python calls |
+| R10 | Practice & Exam API → Answer Assessment | Assesses one spoken answer | Async Python call |
+| R11 | Content & History API → Dashboard Aggregation | Aggregates progress | Python calls |
+| R12 | Playback API → Recording Storage | Generates signed URL after ownership check | Python call |
+| R13 | Answer Assessment → Recording Storage | Uploads normalized audio if persisting | Python call |
+| R14 | Answer Assessment → AI Providers | Transcribes, checks relevance and evaluates | HTTPS |
+| R15 | Recording Storage → Recording Store | Uploads / deletes recordings | Azure Blob SDK / HTTPS |
+| R16 | Authentication & Access → Application Database | Reads / writes users and trial linking | SQLAlchemy |
+| R17 | Practice & Exam API → Application Database | Creates practice sessions / validates exam ownership | SQLAlchemy |
+| R18 | Content & History API → Application Database | Queries / updates content and history | SQLAlchemy |
+| R19 | Billing & Administration → Application Database | Updates plans, approvals and audit records | SQLAlchemy |
+| R20 | Playback API → Application Database | Checks answer and session ownership | SQLAlchemy |
+| R21 | Tokens & Trial Quotas → Application Database | Reads / writes wallets and quotas | SQLAlchemy |
+| R22 | Mock Exam Lifecycle → Application Database | Reads / writes exams and answers | SQLAlchemy |
+| R23 | Dashboard Aggregation → Application Database | Aggregates activity and scores | SQLAlchemy |
+| R24 | Answer Assessment → Application Database | Persists relevant registered-user answers | SQLAlchemy |
+endlegend
+@enduml

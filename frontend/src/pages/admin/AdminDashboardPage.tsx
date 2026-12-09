@@ -23,10 +23,11 @@ import {
 } from 'recharts';
 import api, { apiErrorMessage } from '../../lib/api';
 import { StatCard } from '../../components/admin/StatCard';
+import type { AdminDashboardData } from '../../types/api';
 
 export function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<AdminDashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fetchDashboardData = async (silent = false) => {

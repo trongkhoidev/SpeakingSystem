@@ -1,16 +1,21 @@
 """Configuration management using environment variables."""
 
 import os
-from pydantic import ConfigDict
-from pydantic_settings import BaseSettings
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
+
+
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+# Repo-root .env first, backend/.env overrides it; real env vars override both.
+_ENV_FILES = (_BACKEND_DIR.parent / ".env", _BACKEND_DIR / ".env")
 
 
 class Settings(BaseSettings):
     """Application settings."""
     
-    model_config = ConfigDict(
-        env_file=".env",
+    model_config = SettingsConfigDict(
+        env_file=_ENV_FILES,
         extra="allow"  # Allow extra env vars without validation errors
     )
     

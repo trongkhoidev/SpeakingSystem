@@ -1,0 +1,77 @@
+@startuml 13-c4-deployment
+!include _c4style.iuml
+title Deployment View - Repository-supported Production Configuration
+node "Learner / Administrator Device\n[Deployment Node]" as device {
+  node "Web Browser\n[Execution Environment]" as browser {
+    rectangle "$el('Web App instance', 'Container instance: React / TypeScript', 'Executes downloaded SPA assets;\nrecords audio via browser APIs.')" as spa
+  }
+}
+node "Frontend Hosting\n[Deployment Node: provider not specified in repo]" as hosting {
+  artifact "Vite static build\n[Deployment Artifact: frontend/dist]\nHTML, JavaScript and CSS assets" as assets
+}
+node "Railway\n[Deployment Node: backend target in railway.toml]" as railway {
+  node "Backend Docker Runtime\n[Deployment Node: Python 3.11 / Debian Bookworm]\nFFmpeg + unixODBC + msodbcsql18" as docker {
+    rectangle "$el('Backend API instance', 'Container instance: FastAPI / Uvicorn', 'uvicorn main:app --host 0.0.0.0\n--port ${PORT:-8000}\nHealth check: /health')" as api
+  }
+}
+node "Azure\n[Deployment Node: managed data services]" as azure {
+  node "Azure SQL service\n[Deployment Node]" as sql {
+    database "$el('Application Database instance', 'Container instance: SQL Server', 'Configured via DB_* settings.')" as db
+  }
+  node "Azure Storage Account\n[Deployment Node: optional]" as storage {
+    database "$el('Recording Store instance', 'Container instance: Azure Blob Storage', 'Configured via storage connection\nand audio bucket settings.')" as blob
+  }
+}
+rectangle "$el('Google Identity', 'External Software System', 'Sign-in and identity verification keys.')" <<ext>> as google
+rectangle "$el('AI Providers', 'External Software Systems', 'OpenAI transcription; Gemini embeddings;\nconfigured LLM evaluation provider.')" <<ext>> as ai
+' spa .[norank].> assets : $rel('Loads SPA assets from', 'HTTPS (production assumption)')
+spa .[norank].> assets : R01: Loads assets\n<size:8>[HTTPS]</size>
+' spa .[norank].> api : $rel('Calls configured VITE_API_URL', 'HTTPS: JSON / multipart + JWT')
+spa .[norank].> api : R02: Calls API\n<size:8>[HTTPS]</size>
+' spa .[norank].> google : $rel('Obtains ID token', 'HTTPS')
+spa .[norank].> google : R03: Signs in\n<size:8>[HTTPS]</size>
+' api .[norank].> google : $rel('Verifies Google identity using\nkeys', 'HTTPS')
+api .[norank].> google : R04: Verifies token\n<size:8>[HTTPS]</size>
+' api .[norank].> ai : $rel('Transcribes, embeds and\nevaluates', 'HTTPS')
+api .[norank].> ai : R05: Runs AI analysis\n<size:8>[HTTPS]</size>
+' api .[norank].> db : $rel('Reads / writes application\nrecords', 'SQLAlchemy / pyodbc / ODBC 18 / TDS')
+api .[norank].> db : R06: Reads / writes\n<size:8>[TDS]</size>
+' api .[norank].> blob : $rel('Uploads recordings when\nenabled', 'Azure Blob SDK / HTTPS')
+api .[norank].> blob : R07: Uploads WAV\n<size:8>[HTTPS]</size>
+note bottom of railway
+  Evidence: backend/Dockerfile and backend/railway.toml.
+  This is a repository-supported deployment view,
+  not an observation of live infrastructure.
+  Region, replicas, ingress and frontend provider are unspecified.
+end note
+' Layout only: hidden links do not represent dependencies.
+hosting -[hidden]right- device
+railway -[hidden]right- google
+google -[hidden]right- ai
+device -[hidden]down- railway
+railway -[hidden]down- azure
+legend bottom left
+<size:13><b>Deployment View: Production Configuration</b></size>
+<size:9>Logical containers are mapped to runtime nodes. No claim is made about current cloud state or an unconfigured frontend hosting provider.</size>
+
+<size:9>Read top to bottom. Rxx identifies a dependency, not execution order.</size>
+<size:9>Blue: in scope | Grey: external | Green: person | Dashed arrow: source uses target</size>
+<size:9>Boxes: labelled element type; thin rounded frame: scope; cylinder: data store; tabbed box: component.</size>
+<size:9>Solid border: element / scope boundary; box size: text fit only; arrowhead: dependency target.</size>
+<size:9>Browser / terminal icons identify client / server roles; they do not add another element.</size>
+<size:9>3D boxes: deployment nodes / execution environments; folded-corner box: build artifact.</size>
+<size:9>SPA = single-page application; API = application programming interface; JWT = JSON Web Token.</size>
+<size:9>SQL = Structured Query Language; ODBC = Open Database Connectivity; TDS = Tabular Data Stream.</size>
+<size:9>LLM = large language model; SDK = software development kit; JSON = JavaScript Object Notation.</size>
+<size:9>HTTPS = Hypertext Transfer Protocol Secure; DB = database.</size>
+
+|= ID |= Source → Target |= Relationship |= Technology |
+| R01 | Web App instance → Vite static build | Loads SPA assets from | HTTPS (production assumption) |
+| R02 | Web App instance → Backend API instance | Calls configured VITE_API_URL | HTTPS: JSON / multipart + JWT |
+| R03 | Web App instance → Google Identity | Obtains ID token | HTTPS |
+| R04 | Backend API instance → Google Identity | Verifies Google identity using keys | HTTPS |
+| R05 | Backend API instance → AI Providers | Transcribes, embeds and evaluates | HTTPS |
+| R06 | Backend API instance → Application Database instance | Reads / writes application records | SQLAlchemy / pyodbc / ODBC 18 / TDS |
+| R07 | Backend API instance → Recording Store instance | Uploads recordings when enabled | Azure Blob SDK / HTTPS |
+endlegend
+@enduml

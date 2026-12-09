@@ -10,13 +10,15 @@ import {
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';
+import type { TokenAllocationRow } from '../../types/api';
+import { getErrorMessage } from '../../lib/errors';
 
 export function TokenAllocationPage() {
   const [email, setEmail] = useState('');
   const [amount, setAmount] = useState<number>(0);
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
-  const [history, setHistory] = useState<any[]>([]);
+  const [history, setHistory] = useState<TokenAllocationRow[]>([]);
   const [fetchingHistory, setFetchingHistory] = useState(true);
 
   useEffect(() => {
@@ -50,9 +52,8 @@ export function TokenAllocationPage() {
       setAmount(0);
       setReason('');
       fetchHistory();
-    } catch (err: any) {
-      const msg = err.response?.data?.detail || 'Cấp phát thất bại';
-      toast.error(msg);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Cấp phát thất bại'));
     } finally {
       setLoading(false);
     }

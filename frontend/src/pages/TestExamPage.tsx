@@ -12,6 +12,7 @@ import { BandBadge } from '../components/shared/BandBadge';
 import api from '../lib/api';
 import { cn } from '../lib/utils';
 import { ProfessionalModals } from '../components/shared/ProfessionalModals';
+import type { ExamSetPublic, StartTestResponse, TestQuestion, TestReportData, TestSession } from '../types/api';
 
 interface TestHistoryItem {
   id: string;
@@ -60,14 +61,15 @@ const EXAM_MODES = [
   },
 ];
 
-interface ExamSet {
-  id: string;
-  name: string;
-  description: string;
-  estimated_minutes: number;
-  difficulty: 'easy' | 'medium' | 'hard';
-  tag?: string;
-}
+type ExamSet = ExamSetPublic;
+
+/** Config accepted by startTest: either the modal's camelCase TestConfig or the snake_case form used for exam sets. */
+type StartTestConfig = Partial<TestConfig> & {
+  examiner_voice?: string;
+  question_count?: number;
+  follow_up_enabled?: boolean;
+  exam_set_id?: string;
+};
 
 type ExamModeId = 'full' | 'part1' | 'part2' | 'part3';
 
@@ -78,10 +80,10 @@ export function TestExamPage() {
   const [loading, setLoading]               = useState(true);
   const [isSetupOpen, setIsSetupOpen]       = useState(false);
   const [selectedMode, setSelectedMode]     = useState<ExamModeId>('full');
-  const [activeSession, setActiveSession]   = useState<any | null>(null);
-  const [questions, setQuestions]           = useState<any[]>([]);
+  const [activeSession, setActiveSession]   = useState<TestSession | null>(null);
+  const [questions, setQuestions]           = useState<TestQuestion[]>([]);
   const [testConfig, setTestConfig]         = useState<TestConfig | null>(null);
-  const [showReport, setShowReport]         = useState<any | null>(null);
+  const [showReport, setShowReport]         = useState<TestReportData | null>(null);
 
   const [examSets, setExamSets]             = useState<ExamSet[]>([]);
   const [loadingExamSets, setLoadingExamSets] = useState(false);
@@ -100,7 +102,7 @@ export function TestExamPage() {
   const fetchHistory = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/test/history');
+      const res = await api.get<TestHistoryItem[]>('/test/history');
       setHistory(res.data);
     } catch (e) {
       console.error('Failed to fetch history:', e);
@@ -112,7 +114,7 @@ export function TestExamPage() {
   const fetchExamSets = useCallback(async () => {
     setLoadingExamSets(true);
     try {
-      const res = await api.get('/test/exam-sets');
+      const res = await api.get<ExamSetPublic[]>('/test/exam-sets');
       setExamSets(res.data);
       if (res.data.length > 0) setSelectedExamSetId(res.data[0].id);
     } catch (e) {
@@ -127,7 +129,7 @@ export function TestExamPage() {
     fetchExamSets();
   }, [fetchExamSets, fetchHistory]);
 
-  const startTest = async (config: any) => {
+  const startTest = async (config: StartTestConfig) => {
     if (isStartingTest) return;
     setIsStartingTest(true);
     try {
@@ -140,10 +142,10 @@ export function TestExamPage() {
         parts_included: config.mode === 'part1' ? 1 : config.mode === 'part2' ? 2 : config.mode === 'part3' ? 3 : null
       };
 
-      const res = await api.post('/test/start', backendConfig);
+      const res = await api.post<StartTestResponse>('/test/start', backendConfig);
       setActiveSession(res.data.session);
       setQuestions(res.data.questions);
-      setTestConfig(config);
+      setTestConfig(config as TestConfig);
       setIsSetupOpen(false);
       // Refresh tokens in navbar
       window.dispatchEvent(new CustomEvent('refresh-tokens'));
@@ -157,7 +159,7 @@ export function TestExamPage() {
   const handleTestFinish = useCallback(async () => {
     if (!activeSession) return;
     try {
-      const res = await api.get(`/test/${activeSession.id}/report`);
+      const res = await api.get<TestReportData>(`/test/${activeSession.id}/report`);
       setShowReport(res.data);
       setActiveSession(null);
       fetchHistory();
@@ -173,7 +175,7 @@ export function TestExamPage() {
 
   const handleViewReport = async (sessionId: string) => {
     try {
-      const res = await api.get(`/test/${sessionId}/report`);
+      const res = await api.get<TestReportData>(`/test/${sessionId}/report`);
       setShowReport(res.data);
     } catch (e) {
       console.error('Failed to fetch report:', e);
@@ -260,7 +262,7 @@ export function TestExamPage() {
                         question_count: 5,
                         follow_up_enabled: true,
                         exam_set_id: selectedSet.id
-                      } as any);
+                      });
                    }
                  }
               }}

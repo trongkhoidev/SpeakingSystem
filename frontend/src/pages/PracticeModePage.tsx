@@ -28,6 +28,7 @@ import { AssessmentLoading } from '../components/feedback/AssessmentLoading';
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import type { IELTSAssessmentResult, TrialStatus } from '../types/api';
 
 interface Session {
   id: string;
@@ -43,7 +44,7 @@ interface Question {
   question_text: string;
   part: number;
   status: 'pending' | 'answered';
-  feedback?: any;
+  feedback?: IELTSAssessmentResult;
   overall_band?: number;
 }
 
@@ -258,7 +259,7 @@ export function PracticeModePage() {
       });
 
       const sessionData = res.data;
-      setQuestions(sessionData.questions.map((q: any) => ({
+      setQuestions((sessionData.questions as Omit<Question, 'status'>[]).map((q) => ({
         ...q,
         status: 'pending'
       })));
@@ -303,7 +304,7 @@ export function PracticeModePage() {
     }
   };
 
-  const [trialStatus, setTrialStatus] = useState<any>(null);
+  const [trialStatus, setTrialStatus] = useState<TrialStatus | null>(null);
 
   useEffect(() => {
     if (user?.role === 'guest') {
@@ -579,8 +580,8 @@ export function PracticeModePage() {
               feedback={{
                 ...q.feedback,
                 overall_band: q.overall_band,
-                thought_process: q.feedback.thought_process,
-                content_errors: q.feedback.content_errors
+                thought_process: q.feedback?.thought_process ?? undefined,
+                content_errors: q.feedback?.content_errors ?? undefined
               }}
               questionText={q.question_text}
               footer={(

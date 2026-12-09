@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import api from '../../lib/api';
 import { toast } from 'sonner';
+import type { Topic } from '../../types/api';
+import { getErrorMessage } from '../../lib/errors';
 
 interface QuestionPreview {
   id: string;
@@ -74,7 +76,7 @@ export function ExamSetManagementPage() {
   const [qFormText, setQFormText] = useState('');
   const [qFormPart, setQFormPart] = useState<number>(1);
   const [qFormTopicId, setQFormTopicId] = useState('');
-  const [topics, setTopics] = useState<any[]>([]);
+  const [topics, setTopics] = useState<Topic[]>([]);
 
   const fetchExamSets = useCallback(async () => {
     setLoading(true);
@@ -141,8 +143,8 @@ export function ExamSetManagementPage() {
       toast.success('Tạo bộ đề thành công!');
       resetForm();
       fetchExamSets();
-    } catch (e: any) {
-      toast.error(e.response?.data?.detail || 'Lỗi tạo bộ đề');
+    } catch (e: unknown) {
+      toast.error(getErrorMessage(e, 'Lỗi tạo bộ đề'));
     }
   };
 
@@ -160,8 +162,8 @@ export function ExamSetManagementPage() {
       toast.success('Cập nhật bộ đề thành công!');
       resetForm();
       fetchExamSets();
-    } catch (e: any) {
-      toast.error(e.response?.data?.detail || 'Lỗi cập nhật');
+    } catch (e: unknown) {
+      toast.error(getErrorMessage(e, 'Lỗi cập nhật'));
     }
   };
 
@@ -182,7 +184,7 @@ export function ExamSetManagementPage() {
       toast.success(es.is_active ? 'Đã ẩn bộ đề' : 'Đã kích hoạt bộ đề');
       fetchExamSets();
     } catch (e) {
-      toast.error('Lỗi cập nhật trạng thái');
+      toast.error(getErrorMessage(e, 'Lỗi cập nhật trạng thái'));
     }
   };
 

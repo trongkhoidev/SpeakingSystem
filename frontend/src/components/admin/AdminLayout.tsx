@@ -14,7 +14,7 @@ export function AdminLayout() {
 
       {/* ── 2. Admin Body: AdminSidebar + Admin Pages ── */}
       <div className="app-body">
-        <AdminSidebar isCollapsed={isSidebarCollapsed} onToggle={() => setIsSidebarCollapsed(!isSidebarCollapsed)} />
+        <AdminSidebar isCollapsed={isSidebarCollapsed} />
         <main className="app-main">
           <div className="page-enter">
             <Outlet />

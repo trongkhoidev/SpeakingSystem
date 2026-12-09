@@ -25,7 +25,7 @@ export function LoginPage() {
   const { isAuthenticated, error, loginGuest, loading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as any)?.from?.pathname || '/';
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/';
 
   useEffect(() => {
     if (isAuthenticated) navigate(from, { replace: true });
@@ -222,7 +222,7 @@ export function LoginPage() {
           {[
             '🔒 Thông tin của bạn được bảo mật tuyệt đối',
             '🎯 Miễn phí sử dụng — không cần thẻ tín dụng',
-            '🤖 Được hỗ trợ bởi Google AI & Azure Speech',
+            '🤖 Được hỗ trợ bởi Google AI & OpenAI',
           ].map((text) => (
             <p key={text} style={{ fontSize: 12, color: '#9CA3AF', margin: 0 }}>
               {text}

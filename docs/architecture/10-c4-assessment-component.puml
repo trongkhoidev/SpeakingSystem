@@ -1,0 +1,111 @@
+@startuml 10-c4-assessment-component
+!include _c4style.iuml
+top to bottom direction
+title Assessment Components [C4 Level 3, focused] - Backend API
+rectangle "$el('Web App', 'Container: React / TypeScript', 'Submits practice / mock-exam audio.')" as spa
+rectangle "$bnd('Backend API - assessment slice', 'Container: Python / FastAPI; other components omitted')" <<boundary>> as api {
+  component "$el('Practice & Exam API', 'Component: speech_routes.py / test_routes.py', 'Validates request and delegates\none answer to the orchestrator.')" as routes
+  component "$el('Assessment Orchestrator', 'Component: AssessmentService', 'Coordinates validation, analysis,\nscoring and optional persistence.')" as assess
+  component "$el('Audio Normalization', 'Component: AudioPreprocessor / pydub / FFmpeg', 'Validates 1-600 second recording;\nconverts to 16 kHz mono WAV.')" as prep
+  component "$el('Authoritative Transcription', 'Component: WhisperService', 'Uses configured OpenAI model;\nnormalizes text and available timing evidence.')" as stt
+  component "$el('Relevance Gate', 'Component: GatekeeperService', 'Gemini embeddings + cosine similarity;\nuses LLM reasoning when needed.')" as gate
+  component "$el('Acoustic Diagnostics', 'Component: AcousticService', 'Local ASR-confidence / timing proxies;\nmarks missing evidence and diagnostic status.')" as acoustic
+  component "$el('Language Evaluation', 'Component: LLMService', 'Configured provider returns FC / LR / GRA\nfeedback and an improved answer.')" as llm
+  component "$el('Score Aggregation', 'Component: ScoringService', 'Maps diagnostic pronunciation proxy;\naverages criteria and rounds to half bands.')" as scoring
+  component "$el('Recording Storage', 'Component: BlobService', 'Optional recording upload.\nSAS URL generation is a separate playback API.')" as blobs
+}
+database "$el('Application Database', 'Container: Azure SQL / SQL Server', 'PracticeAnswer / TestAnswer records.')" as db
+database "$el('Recording Store', 'Container: Azure Blob Storage', 'Optional normalized recordings.')" as store
+rectangle "$el('OpenAI', 'External Software System', 'Speech transcription; optional LLM.')" <<ext>> as openai
+rectangle "$el('Google Gemini', 'External Software System', 'Embeddings and optional LLM.')" <<ext>> as gemini
+rectangle "$el('DeepSeek / Groq', 'External Software Systems', 'Alternative configured LLM.')" <<ext>> as alternatives
+' spa .[norank].> routes : $rel('Submits audio and question', 'HTTP(S) / multipart + JWT')
+spa .[norank].> routes : R01: Submits audio\n<size:8>[HTTP(S)]</size>
+' routes .[norank].> assess : $rel('Runs assessment pipeline', 'Async Python call')
+routes .[norank].> assess : R02: Assesses answer
+' assess .[norank].> prep : $rel('Validates duration and\nnormalizes audio', 'Python calls')
+assess .[norank].> prep : R03: Normalizes
+' assess .[norank].> stt : $rel('Obtains authoritative\ntranscript', 'Async Python call')
+assess .[norank].> stt : R04: Transcribes
+' assess .[norank].> gate : $rel('Checks answer relevance', 'Async Python call')
+assess .[norank].> gate : R05: Checks relevance
+' assess .[norank].> acoustic : $rel('Builds local diagnostic\nevidence', 'Python call')
+assess .[norank].> acoustic : R06: Diagnoses
+' assess .[norank].> llm : $rel('Requests language feedback', 'Async Python call')
+assess .[norank].> llm : R07: Evaluates
+' assess .[norank].> scoring : $rel('Calculates diagnostic and\noverall bands', 'Python calls')
+assess .[norank].> scoring : R08: Scores
+' assess .[norank].> blobs : $rel('Uploads audio when a DB\nsession exists', 'Python call')
+assess .[norank].> blobs : R09: Uploads audio
+' assess .[norank].> db : $rel('Persists relevant answers when\ndb is supplied', 'SQLAlchemy')
+assess .[norank].> db : R10: Saves answer\n<size:8>[SQLAlchemy]</size>
+' stt .[norank].> openai : $rel('Transcribes normalized WAV', 'HTTPS / OpenAI API')
+stt .[norank].> openai : R11: Transcribes\n<size:8>[HTTPS]</size>
+' gate .[norank].> gemini : $rel('Embeds question and transcript', 'HTTPS / Google GenAI')
+gate .[norank].> gemini : R12: Embeds text\n<size:8>[HTTPS]</size>
+' gate .[norank].> llm : $rel('Resolves uncertain / failed\nembeddings', 'Async Python call')
+gate .[norank].> llm : R13: Reasons
+' llm .[norank].> openai : $rel('Evaluates if selected', 'HTTPS')
+llm .[norank].> openai : R14: Evaluates\n<size:8>[HTTPS]</size>
+' llm .[norank].> gemini : $rel('Evaluates by default', 'HTTPS')
+llm .[norank].> gemini : R15: Evaluates\n<size:8>[HTTPS]</size>
+' llm .[norank].> alternatives : $rel('Evaluates if selected', 'HTTPS')
+llm .[norank].> alternatives : R16: Evaluates\n<size:8>[HTTPS]</size>
+' blobs .[norank].> store : $rel('Uploads WAV if storage is\nenabled', 'Azure Blob SDK / HTTPS')
+blobs .[norank].> store : R17: Stores WAV\n<size:8>[HTTPS]</size>
+note bottom of acoustic
+  No Azure Speech / phoneme assessment is called.
+  azure_pronunciation is a legacy response field.
+  Current default model: gpt-transcribe (config value).
+  Word timestamps are requested only for whisper-1.
+end note
+' Layout only: hidden links do not represent dependencies.
+prep -[hidden]right- stt
+stt -[hidden]right- gate
+gate -[hidden]right- acoustic
+llm -[hidden]right- scoring
+scoring -[hidden]right- blobs
+openai -[hidden]right- gemini
+gemini -[hidden]right- alternatives
+alternatives -[hidden]right- db
+db -[hidden]right- store
+spa -[hidden]down- routes
+routes -[hidden]down- assess
+assess -[hidden]down- gate
+gate -[hidden]down- scoring
+scoring -[hidden]down- alternatives
+legend bottom left
+<size:13><b>Component View: Backend API - Assessment Slice</b></size>
+<size:9>Structural dependencies only. Runtime order and early exits appear in 12-c4-dynamic-assessment.</size>
+
+<size:9>Read top to bottom. Rxx identifies a dependency, not execution order.</size>
+<size:9>Blue: in scope | Grey: external | Green: person | Dashed arrow: source uses target</size>
+<size:9>Boxes: labelled element type; thin rounded frame: scope; cylinder: data store; tabbed box: component.</size>
+<size:9>Solid border: element / scope boundary; box size: text fit only; arrowhead: dependency target.</size>
+<size:9>Browser / terminal icons identify client / server roles; they do not add another element.</size>
+<size:9>All components use Python / FastAPI unless stated; file and class names identify implementation.</size>
+<size:9>ASR = automatic speech recognition; LLM = large language model; API = application programming interface.</size>
+<size:9>FC = fluency and coherence; LR = lexical resource; GRA = grammatical range and accuracy.</size>
+<size:9>JWT = JSON Web Token; SQL = Structured Query Language; DB = database; SAS = shared access signature.</size>
+<size:9>WAV = waveform audio; SDK = software development kit; HTTP(S) = HTTP locally / HTTPS when configured.</size>
+
+|= ID |= Source → Target |= Relationship |= Technology |
+| R01 | Web App → Practice & Exam API | Submits audio and question | HTTP(S) / multipart + JWT |
+| R02 | Practice & Exam API → Assessment Orchestrator | Runs assessment pipeline | Async Python call |
+| R03 | Assessment Orchestrator → Audio Normalization | Validates duration and normalizes audio | Python calls |
+| R04 | Assessment Orchestrator → Authoritative Transcription | Obtains authoritative transcript | Async Python call |
+| R05 | Assessment Orchestrator → Relevance Gate | Checks answer relevance | Async Python call |
+| R06 | Assessment Orchestrator → Acoustic Diagnostics | Builds local diagnostic evidence | Python call |
+| R07 | Assessment Orchestrator → Language Evaluation | Requests language feedback | Async Python call |
+| R08 | Assessment Orchestrator → Score Aggregation | Calculates diagnostic and overall bands | Python calls |
+| R09 | Assessment Orchestrator → Recording Storage | Uploads audio when a DB session exists | Python call |
+| R10 | Assessment Orchestrator → Application Database | Persists relevant answers when db is supplied | SQLAlchemy |
+| R11 | Authoritative Transcription → OpenAI | Transcribes normalized WAV | HTTPS / OpenAI API |
+| R12 | Relevance Gate → Google Gemini | Embeds question and transcript | HTTPS / Google GenAI |
+| R13 | Relevance Gate → Language Evaluation | Resolves uncertain / failed embeddings | Async Python call |
+| R14 | Language Evaluation → OpenAI | Evaluates if selected | HTTPS |
+| R15 | Language Evaluation → Google Gemini | Evaluates by default | HTTPS |
+| R16 | Language Evaluation → DeepSeek / Groq | Evaluates if selected | HTTPS |
+| R17 | Recording Storage → Recording Store | Uploads WAV if storage is enabled | Azure Blob SDK / HTTPS |
+endlegend
+@enduml

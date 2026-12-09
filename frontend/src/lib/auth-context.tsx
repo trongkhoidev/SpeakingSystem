@@ -1,11 +1,14 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import api from './api';
 import { getDeviceFingerprint } from './fingerprint';
+import { getErrorMessage } from './errors';
 
-interface User {
+export interface User {
   id: string;
   email: string;
   full_name?: string;
+  name?: string;
+  phone?: string;
   avatar_url?: string;
   role?: 'admin' | 'user' | 'guest';
   plan_code?: string;
@@ -42,9 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        console.log('[AuthContext] Fetching user profile...');
         const response = await api.get('/auth/me');
-        console.log('[AuthContext] User profile loaded:', response.data.email, 'Role:', response.data.role);
         setUser(response.data);
       } catch (error) {
         console.error('[AuthContext] Failed to fetch user:', error);
@@ -61,7 +62,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       setLoading(true);
       setError(null);
-      console.log('[AuthContext] Attempting Google login...');
       const fingerprint = await getDeviceFingerprint();
       const response = await api.post('/auth/google', 
         { id_token: idToken },
@@ -69,7 +69,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       const { access_token, user: userData } = response.data;
       
-      console.log('[AuthContext] Login success. User:', userData.email, 'Role:', userData.role);
       
       localStorage.setItem('token', access_token);
       setToken(access_token);
@@ -79,9 +78,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       import('sonner').then(({ toast }) => {
         toast.success(`Đăng nhập thành công! ${is_admin ? 'Quyền Admin: ' : ''}${name}`);
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[AuthContext] Login failed:', err);
-      const message = err.response?.data?.detail || err.message || 'Login failed';
+      const message = getErrorMessage(err, 'Login failed');
       setError(message);
       throw err;
     } finally {
@@ -102,9 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setToken(access_token);
       setUser(userData);
       localStorage.setItem('token', access_token);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Guest login failed:', err);
-      const message = err.response?.data?.detail || err.message || 'Guest login failed';
+      const message = getErrorMessage(err, 'Guest login failed');
       setError(message);
       throw err;
     } finally {

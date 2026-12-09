@@ -2,6 +2,7 @@
 .env
 *.env
 .env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -62,6 +63,14 @@ Assignment/
 .ai-devkit.json
 /docs/*
 !/docs/transcription-cost-comparison.md
+!/docs/architecture/
+/docs/architecture/*
+!/docs/architecture/README.md
+!/docs/architecture/c4-research.md
+!/docs/architecture/*c4*.puml
+!/docs/architecture/*c4*.svg
+!/docs/architecture/*c4*.png
+!/docs/architecture/_c4style.iuml
 docs/ai/
 AGENTS.md
 progress_report.md

@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
+    if not settings.JWT_SECRET:
+        raise RuntimeError("JWT_SECRET must be set; refusing to start with an empty signing secret")
     app.state.migration_ok = False
     maintenance = None
     try:

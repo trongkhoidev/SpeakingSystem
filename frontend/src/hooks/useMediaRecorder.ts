@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { getAudioContextCtor, getSpeechRecognitionCtor, type SpeechRecognitionLike, type SpeechRecognitionEventLike } from '../types/browser';
 
 interface UseMediaRecorderProps {
   onRecordingComplete: (blob: Blob) => void;
@@ -31,9 +32,9 @@ export function useMediaRecorder({
   const [transcript, setTranscript] = useState('');
   
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<any>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number | null>(null);
@@ -46,7 +47,7 @@ export function useMediaRecorder({
       streamRef.current = stream;
       
       // Audio Analysis setup
-      const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const audioContext = new (getAudioContextCtor())();
       audioContextRef.current = audioContext;
       const source = audioContext.createMediaStreamSource(stream);
       const analyser = audioContext.createAnalyser();
@@ -110,7 +111,7 @@ export function useMediaRecorder({
       if (onTranscriptUpdate) onTranscriptUpdate('');
       
       // Setup live transcription
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      const SpeechRecognition = getSpeechRecognitionCtor();
       if (SpeechRecognition) {
         try {
           const recognition = new SpeechRecognition();
@@ -118,7 +119,7 @@ export function useMediaRecorder({
           recognition.interimResults = true;
           recognition.lang = 'en-US';
           
-          recognition.onresult = (event: any) => {
+          recognition.onresult = (event: SpeechRecognitionEventLike) => {
             let currentTranscript = '';
             for (let i = 0; i < event.results.length; i++) {
               currentTranscript += event.results[i][0].transcript;

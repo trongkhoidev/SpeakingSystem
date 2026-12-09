@@ -3,11 +3,12 @@ import { Menu, Settings, LogOut, LogIn, Diamond } from 'lucide-react';
 import { useAuth } from '../../lib/auth-context';
 import { useEffect, useState } from 'react';
 import api from '../../lib/api';
+import type { UsageInfo } from '../../types/api';
 
 export function Navbar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
-  const { logout, user } = useAuth() as any;
+  const { logout, user } = useAuth();
   const navigate = useNavigate();
-  const [usage, setUsage] = useState<any>(null);
+  const [usage, setUsage] = useState<UsageInfo | null>(null);
 
   useEffect(() => {
     if (user && user.role !== 'guest' && user.role !== 'admin') {

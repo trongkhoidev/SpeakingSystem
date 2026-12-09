@@ -1,0 +1,80 @@
+@startuml 09-c4-frontend-component
+!include _c4style.iuml
+title Web App Components [C4 Level 3] - LexiLearn
+person "$el('Learner / Guest / Administrator', 'Person roles', 'Uses the browser application.')" as user
+rectangle "$bnd('Web App', 'Container: React / TypeScript')" <<boundary>> as spa {
+  component "$el('Application Shell & Access', 'Component: index.tsx / main.tsx / ProtectedRoute', 'Bootstraps providers, routes pages,\nchecks login and admin access in the UI.')" as shell
+  component "$el('Identity & Device', 'Component: AuthProvider / GoogleLoginButton / fingerprint.ts', 'Signs in Google / guest users; persists JWT\nin localStorage and exposes identity state.')" as auth
+  component "$el('Practice & Timed Exam', 'Component: PracticeModePage / TestExamPage / TestRunner', 'Selects questions, records answers,\ncontrols timers and submits audio.')" as practice
+  component "$el('Recording & Live Preview', 'Component: audio components / recorder and transcription hooks', 'Uses MediaRecorder / Web Audio; optional\nSpeechRecognition preview is not saved authority.')" as audio
+  component "$el('Learning Views & Feedback', 'Component: DashboardPage / ProfilePage / feedback components', 'Renders diagnostics, language feedback,\nlearning history and progress.')" as feedback
+  component "$el('Plans & Administration', 'Component: PlansPage / pages/admin', 'Submits upgrade requests and manages\naccounts, plans, tokens and exam sets.')" as admin
+  component "$el('HTTP Client', 'Component: lib/api.ts / Axios', 'Configures /api/v1, Bearer JWT headers\nand global 401 / 402 / trial-limit handling.')" as client
+}
+rectangle "$el('Backend API', 'Container: Python / FastAPI', 'Authoritative authentication, quotas,\nassessment and persistence.')" as api
+rectangle "$el('Google Identity', 'External Software System', 'Returns Google identity credentials.')" <<ext>> as google
+' user .[norank].> shell : $rel('Navigates application', 'Browser UI')
+user .[norank].> shell : R01: Navigates
+' shell .[norank].> auth : $rel('Reads login / role state', 'React context')
+shell .[norank].> auth : R02: Checks identity
+' shell .[norank].> practice : $rel('Routes practice / exam screens', 'React Router')
+shell .[norank].> practice : R03: Routes practice
+' shell .[norank].> feedback : $rel('Routes learning screens', 'React Router')
+shell .[norank].> feedback : R04: Routes learning
+' shell .[norank].> admin : $rel('Routes plans / admin screens', 'React Router')
+shell .[norank].> admin : R05: Routes admin
+' practice .[norank].> audio : $rel('Captures audio and shows live\npreview', 'React hooks / browser APIs')
+practice .[norank].> audio : R06: Records audio
+' practice .[norank].> feedback : $rel('Renders assessment results', 'React props')
+practice .[norank].> feedback : R07: Shows feedback
+' auth .[norank].> google : $rel('Obtains ID token', 'HTTPS / Google Identity Services')
+auth .[norank].> google : R08: Signs in\n<size:8>[HTTPS]</size>
+' auth .[norank].> client : $rel('Logs in / loads current user', 'Axios calls')
+auth .[norank].> client : R09: Loads identity
+' practice .[norank].> client : $rel('Starts sessions / uploads\naudio / loads report', 'Axios calls')
+practice .[norank].> client : R10: Submits audio
+' feedback .[norank].> client : $rel('Loads profile, history and\nprogress', 'Axios calls')
+feedback .[norank].> client : R11: Loads history
+' admin .[norank].> client : $rel('Requests plans / manages\nresources', 'Axios calls')
+admin .[norank].> client : R12: Manages plans
+' client .[norank].> api : $rel('Calls application endpoints', 'HTTP(S): JSON / multipart + Bearer JWT')
+client .[norank].> api : R13: Calls API\n<size:8>[HTTP(S)]</size>
+' Layout only: hidden links do not represent dependencies.
+user -[hidden]down- shell
+shell -[hidden]down- practice
+auth -[hidden]right- practice
+practice -[hidden]right- feedback
+feedback -[hidden]right- admin
+practice -[hidden]down- audio
+audio -[hidden]down- client
+client -[hidden]down- api
+google -[hidden]right- auth
+legend bottom left
+<size:13><b>Component View: Web App</b></size>
+<size:9>Browser capabilities and localStorage are in-process platform APIs, not independent C4 containers. Server-side access checks remain authoritative.</size>
+
+<size:9>Read top to bottom. Rxx identifies a dependency, not execution order.</size>
+<size:9>Blue: in scope | Grey: external | Green: person | Dashed arrow: source uses target</size>
+<size:9>Boxes: labelled element type; thin rounded frame: scope; cylinder: data store; tabbed box: component.</size>
+<size:9>Solid border: element / scope boundary; box size: text fit only; arrowhead: dependency target.</size>
+<size:9>Browser / terminal icons identify client / server roles; they do not add another element.</size>
+<size:9>All components use React / TypeScript; Web Audio and identity APIs execute in the browser.</size>
+<size:9>UI = user interface; API = application programming interface; JWT = JSON Web Token.</size>
+<size:9>SPA = single-page application; HTTP(S) = HTTP locally / HTTPS when configured; JSON = JavaScript Object Notation.</size>
+
+|= ID |= Source → Target |= Relationship |= Technology |
+| R01 | Learner / Guest / Administrator → Application Shell & Access | Navigates application | Browser UI |
+| R02 | Application Shell & Access → Identity & Device | Reads login / role state | React context |
+| R03 | Application Shell & Access → Practice & Timed Exam | Routes practice / exam screens | React Router |
+| R04 | Application Shell & Access → Learning Views & Feedback | Routes learning screens | React Router |
+| R05 | Application Shell & Access → Plans & Administration | Routes plans / admin screens | React Router |
+| R06 | Practice & Timed Exam → Recording & Live Preview | Captures audio and shows live preview | React hooks / browser APIs |
+| R07 | Practice & Timed Exam → Learning Views & Feedback | Renders assessment results | React props |
+| R08 | Identity & Device → Google Identity | Obtains ID token | HTTPS / Google Identity Services |
+| R09 | Identity & Device → HTTP Client | Logs in / loads current user | Axios calls |
+| R10 | Practice & Timed Exam → HTTP Client | Starts sessions / uploads audio / loads report | Axios calls |
+| R11 | Learning Views & Feedback → HTTP Client | Loads profile, history and progress | Axios calls |
+| R12 | Plans & Administration → HTTP Client | Requests plans / manages resources | Axios calls |
+| R13 | HTTP Client → Backend API | Calls application endpoints | HTTP(S): JSON / multipart + Bearer JWT |
+endlegend
+@enduml

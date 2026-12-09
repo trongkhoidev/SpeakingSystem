@@ -1,0 +1,77 @@
+@startuml 07-c4-container
+!include _c4style.iuml
+top to bottom direction
+title Containers [C4 Level 2] - LexiLearn
+person "$el('Learner / Guest / Administrator', 'Person roles', 'Practice, trial access and administration.')" as user
+rectangle "$bnd('LexiLearn', 'Software System')" <<boundary>> as lexi {
+  rectangle "$iel('browser', 'Web App', 'Container: React 19 / TypeScript', 'Browser SPA; records audio, runs timed\nexams and displays feedback / dashboards.\nVite builds the application.')" as spa
+  rectangle "$iel('terminal', 'Backend API', 'Container: Python / FastAPI', 'Single application process: auth, practice,\nmock exams, billing, content and assessment.\nAll services execute inside this container.')" as api
+  database "$el('Application Database', 'Container: Azure SQL / SQL Server', 'Users, questions, sessions, answers,\nwallets, trials, plans and audit records.')" as db
+  database "$el('Recording Store', 'Container: Azure Blob Storage', 'Normalized WAV recordings. Optional:\nupload disabled without storage configuration.')" as blob
+}
+rectangle "$el('Google Identity', 'External Software System', 'Google sign-in and verification keys.')" <<ext>> as google
+rectangle "$el('OpenAI', 'External Software System', 'Transcription and optional LLM evaluation.')" <<ext>> as openai
+rectangle "$el('Google Gemini', 'External Software System', 'Relevance embeddings and default LLM.')" <<ext>> as gemini
+rectangle "$el('DeepSeek / Groq', 'External Software Systems', 'Alternative configured LLM providers.')" <<ext>> as alternatives
+' user .[norank].> spa : $rel('Uses the application', 'Browser UI')
+user .[norank].> spa : R01: Opens app
+' spa .[norank].> api : $rel('Calls /api/v1; submits\nrecordings', 'HTTP(S) / JSON or multipart / JWT')
+spa .[norank].> api : R02: Submits audio\n<size:8>[HTTP(S)]</size>
+' spa .[norank].> google : $rel('Obtains Google ID token', 'HTTPS / Google Identity Services')
+spa .[norank].> google : R03: Signs in\n<size:8>[HTTPS]</size>
+' api .[norank].> google : $rel('Fetches keys to verify ID\ntokens', 'HTTPS / google-auth')
+api .[norank].> google : R04: Verifies token\n<size:8>[HTTPS]</size>
+' api .[norank].> openai : $rel('Transcribes audio; optionally\nevaluates', 'HTTPS / OpenAI API')
+api .[norank].> openai : R05: Transcribes\n<size:8>[HTTPS]</size>
+' api .[norank].> gemini : $rel('Requests embeddings and\nevaluation', 'HTTPS / Google GenAI API')
+api .[norank].> gemini : R06: Checks / evaluates\n<size:8>[HTTPS]</size>
+' api .[norank].> alternatives : $rel('Evaluates with selected\nprovider', 'HTTPS / OpenAI-compatible API')
+api .[norank].> alternatives : R07: Evaluates\n<size:8>[HTTPS]</size>
+' api .[norank].> db : $rel('Reads and writes application\ndata', 'SQLAlchemy / pyodbc / TDS')
+api .[norank].> db : R08: Reads / writes\n<size:8>[TDS]</size>
+' api .[norank].> blob : $rel('Uploads audio; can generate\nread SAS locally', 'Azure Blob SDK / HTTPS for upload')
+api .[norank].> blob : R09: Uploads WAV\n<size:8>[HTTPS]</size>
+note bottom of spa
+  SpeechRecognition is an optional browser preview.
+  The authoritative saved transcript comes from the API.
+end note
+note bottom of blob
+  GET /audio/{answer_id} exposes a signed playback URL.
+  Current frontend does not call this endpoint;
+  no active SPA-to-Blob playback integration is asserted.
+end note
+' Layout only: hidden links do not represent dependencies.
+api -[hidden]right- google
+db -[hidden]right- blob
+blob -[hidden]right- openai
+openai -[hidden]right- gemini
+gemini -[hidden]right- alternatives
+user -[hidden]down- spa
+spa -[hidden]down- api
+api -[hidden]down- db
+legend bottom left
+<size:13><b>Container View: LexiLearn</b></size>
+<size:9>Logical runtime containers and stores. Managed Azure stores belong to LexiLearn; hosting nodes appear in deployment views.</size>
+
+<size:9>Read top to bottom. Rxx identifies a dependency, not execution order.</size>
+<size:9>Blue: in scope | Grey: external | Green: person | Dashed arrow: source uses target</size>
+<size:9>Boxes: labelled element type; thin rounded frame: scope; cylinder: data store; tabbed box: component.</size>
+<size:9>Solid border: element / scope boundary; box size: text fit only; arrowhead: dependency target.</size>
+<size:9>Browser / terminal icons identify client / server roles; they do not add another element.</size>
+<size:9>SPA = single-page application; API = application programming interface; JWT = JSON Web Token.</size>
+<size:9>HTTP(S) = HTTP locally / HTTPS when configured; JSON = JavaScript Object Notation; LLM = large language model.</size>
+<size:9>SQL = Structured Query Language; ODBC = Open Database Connectivity; TDS = Tabular Data Stream.</size>
+<size:9>SAS = shared access signature; SDK = software development kit; WAV = waveform audio; UI = user interface.</size>
+
+|= ID |= Source → Target |= Relationship |= Technology |
+| R01 | Learner / Guest / Administrator → Web App | Uses the application | Browser UI |
+| R02 | Web App → Backend API | Calls /api/v1; submits recordings | HTTP(S) / JSON or multipart / JWT |
+| R03 | Web App → Google Identity | Obtains Google ID token | HTTPS / Google Identity Services |
+| R04 | Backend API → Google Identity | Fetches keys to verify ID tokens | HTTPS / google-auth |
+| R05 | Backend API → OpenAI | Transcribes audio; optionally evaluates | HTTPS / OpenAI API |
+| R06 | Backend API → Google Gemini | Requests embeddings and evaluation | HTTPS / Google GenAI API |
+| R07 | Backend API → DeepSeek / Groq | Evaluates with selected provider | HTTPS / OpenAI-compatible API |
+| R08 | Backend API → Application Database | Reads and writes application data | SQLAlchemy / pyodbc / TDS |
+| R09 | Backend API → Recording Store | Uploads audio; can generate read SAS locally | Azure Blob SDK / HTTPS for upload |
+endlegend
+@enduml

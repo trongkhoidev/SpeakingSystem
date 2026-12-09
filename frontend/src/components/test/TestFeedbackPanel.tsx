@@ -10,6 +10,7 @@ import {
   Play, 
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import type { BandScores } from '../../types/api';
 
 interface TestFeedbackPanelProps {
   feedback: {
@@ -24,11 +25,11 @@ interface TestFeedbackPanelProps {
     overall_band?: number;
     feedback_json?: any;
     upgrader?: {
-      target_band?: number;
+      target_band?: number | string;
       improved_sample_answer?: string;
       topic_vocabulary?: { phrase: string; meaning: string; usage?: string }[];
-    };
-    band_scores?: Record<string, number | null>;
+    } | null;
+    band_scores?: BandScores;
   };
   questionText: string;
   audioUrl?: string | null;
@@ -152,7 +153,7 @@ export const TestFeedbackPanel: React.FC<TestFeedbackPanelProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {['FC', 'LR', 'GRA'].map((cat) => {
+          {(['FC', 'LR', 'GRA'] as const).map((cat) => {
             const catFeedback = feedback.feedback_json?.[cat];
             const score = feedback.band_scores?.[cat] || 0;
             return (

@@ -71,7 +71,7 @@ export function TestSetupModal({ isOpen, onClose, onStart, initialMode = 'full',
             {modes.map((m) => (
               <button
                 key={m.id}
-                onClick={() => setConfig({ ...config, mode: m.id as any })}
+                onClick={() => setConfig({ ...config, mode: m.id as TestConfig['mode'] })}
                 className={cn(
                   "p-4 rounded-xl flex items-center gap-3 border transition-all text-[13.5px] font-medium",
                   config.mode === m.id 

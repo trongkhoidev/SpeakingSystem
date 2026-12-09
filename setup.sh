@@ -31,8 +31,12 @@ python3 -m pip install --upgrade pip setuptools -q
 # Install requirements with flexible versions
 python3 -m pip install -q -r requirements.txt
 echo "✅ Backend dependencies installed"
-cp .env.example .env
-echo "⚠️  Please edit backend/.env with your API keys"
+if [ -f .env ]; then
+    echo "ℹ️  backend/.env already exists; leaving it untouched"
+else
+    cp .env.example .env
+    echo "⚠️  Please edit backend/.env with your API keys"
+fi
 deactivate
 
 # Setup Frontend
@@ -50,15 +54,17 @@ echo "🚀 Setup Complete!"
 echo ""
 echo "Next steps:"
 echo "1. Edit backend/.env with your API keys:"
-echo "   - DEEPGRAM_API_KEY"
-echo "   - AZURE_SPEECH_KEY"
-echo "   - GEMINI_API_KEY (or OPENAI_API_KEY)"
-echo "   - SUPABASE_URL and SUPABASE_KEY"
+echo "   - JWT_SECRET (required; the app refuses to start without it)"
+echo "   - OPENAI_API_KEY (required for speech transcription)"
+echo "   - GEMINI_API_KEY (or DEEPSEEK_API_KEY / GROQ_API_KEY, matching LLM_PROVIDER)"
+echo "   - GOOGLE_CLIENT_ID (required for Google login)"
+echo "   - DB_SERVER, DB_NAME, DB_USER, DB_PASSWORD (Azure SQL)"
+echo "   - AZURE_STORAGE_CONNECTION_STRING (audio storage)"
 echo ""
 echo "2. Initialize the database:"
 echo "   cd backend"
 echo "   source venv/bin/activate"
-echo "   python init_db.py"
+echo "   alembic upgrade head   # or python init_db.py"
 echo "   python seed_questions.py"
 echo ""
 echo "3. Run the development environment:"
